@@ -1,0 +1,43 @@
+====================================================================
+DayLink for Windows - third party notices
+====================================================================
+
+DayLink itself is (c) DayOneJourneys. It drives the open source
+components below, which keep their own licenses. DayLink does not
+redistribute their code inside its executable; the engine setup
+downloads them from their official sources at install time.
+
+--------------------------------------------------------------------
+toolya and natartos (including the Eyepiece bridge and mods)
+  by the grom-labs project - https://github.com/grom-labs
+  License: GNU Affero General Public License v3.0 (AGPL-3.0)
+  Used to enable adb on the goggles, install and start the mods,
+  and run the Eyepiece bridge that receives the video stream.
+  Mod files are installed to the goggles' /vendor area only.
+
+--------------------------------------------------------------------
+dji-goggles3-pc-display
+  by suhocki - https://github.com/suhocki/dji-goggles3-pc-display
+  License: MIT
+  The Eyepiece wire protocol, the mod file distribution, and the
+  install flow DayLink follows originate in this project.
+
+--------------------------------------------------------------------
+ffmpeg (essentials build)
+  https://ffmpeg.org - Windows builds by gyan.dev
+  License: GNU General Public License v3.0 (the gyan.dev
+  essentials build is a GPL build of ffmpeg)
+  Used for screen capture and H.264 encoding on Windows.
+
+--------------------------------------------------------------------
+Android SDK Platform Tools (adb)
+  by Google - https://developer.android.com/tools/adb
+  License: Android SDK terms
+  Used to talk to the goggles over USB.
+
+--------------------------------------------------------------------
+Installer built with Inno Setup
+  by Jordan Russell and Martijn Laan - https://jrsoftware.org
+  License: Inno Setup license (free for commercial use)
+
+====================================================================
