@@ -1,16 +1,34 @@
-# DayLink
+<p align="center">
+  <img src="https://getdaylink.com/assets/DayOneJourneysLogo.png" width="120" alt="The DayOneJourneys logo: a camel, pyramids, and the sun">
+</p>
 
-*A DayOneJourneys project*
+<h1 align="center">DayLink</h1>
 
-**Weather grounds the flight. It does not have to ground you.**
+<p align="center"><em>A DayOneJourneys project</em></p>
 
-DayLink streams your computer screen, or a single app window like your flight simulator, to DJI Goggles 3 over a USB cable. Your screen at 1080p and a steady 60 fps, with the stream staying on the cable the whole way. Plug in. Power on. Hit Connect.
+<h3 align="center">Weather grounds the flight. It does not have to ground you.</h3>
 
-## An open source project, out in the open
+<p align="center">
+  <img src="https://img.shields.io/badge/Version-0.9%20Preview-E8A33D?style=flat-square" alt="Version 0.9 Preview">
+  <img src="https://img.shields.io/badge/Mac-Apple%20Silicon-00345C?style=flat-square" alt="Mac: Apple Silicon">
+  <img src="https://img.shields.io/badge/Windows-In%20Development-51606F?style=flat-square" alt="Windows: in development">
+  <img src="https://img.shields.io/badge/License-PolyForm%20Noncommercial-00345C?style=flat-square" alt="License: PolyForm Noncommercial">
+</p>
 
-DayLink is an open source project, and this repository is its home. The executables are here for anyone to download, and the full source code is here too, so you can read exactly what the app does, build it yourself, or take it somewhere new.
+<p align="center">
+  DayLink streams your computer screen, or a single app window like your flight simulator, to DJI Goggles 3 over a USB cable. Your screen at 1080p and a steady 60 fps, with the stream staying on the cable the whole way. Plug in. Power on. Hit Connect.
+</p>
 
-It stands on well known open source work, with full credit to suhocki for [dji-goggles3-pc-display](https://github.com/suhocki/dji-goggles3-pc-display). The Windows capture piece, sckwin, is open source as well, at [github.com/brockbrownorg/sckwin](https://github.com/brockbrownorg/sckwin).
+<p align="center">
+  <a href="https://github.com/brockbrownorg/daylink/releases/download/v0.9/DayLink-0.9-Mac.pkg"><img src="readme-assets/btn-download-mac.png" width="280" alt="Download for Mac"></a>
+  <a href="#installing-on-a-mac"><img src="readme-assets/btn-how.png" width="280" alt="How it installs"></a>
+</p>
+
+<p align="center"><sub>The Windows build is in development and getting more testing. Its source is in this repository.</sub></p>
+
+<p align="center">
+  <img src="https://getdaylink.com/assets/help-main.jpg" width="680" alt="The DayLink window on a Mac: what to send, Connect, the live numbers, and the session log">
+</p>
 
 ## Why it exists
 
@@ -18,23 +36,38 @@ Weather grounds real flights. Wind, rain, early dark and cold take days off the 
 
 Those goggles are important, expensive equipment, and this app treats them that way. DayLink checks the firmware first and sets up on the goggles without ever writing to their system partition, and a plain reboot returns the goggles to stock.
 
-Keep flying when the weather says no.
+<p align="center">
+  <img src="https://getdaylink.com/assets/video-poster.jpg" width="680" alt="Through the goggles: the simulator filling the view"><br>
+  <sub>Your computer screen, right inside your goggles. The desk falls away, the simulator fills your view, and a grounded day opens into flight.</sub>
+</p>
+
+**Keep flying when the weather says no.**
+
+## An open source project, out in the open
+
+DayLink is an open source project, and this repository is its home. The executables are here for anyone to download, and the full source code is here too, so you can read exactly what the app does, build it yourself, or take it somewhere new.
+
+It stands on well known open source work, with full credit to suhocki for [dji-goggles3-pc-display](https://github.com/suhocki/dji-goggles3-pc-display). The Windows capture piece, sckwin, is open source as well, at [github.com/brockbrownorg/sckwin](https://github.com/brockbrownorg/sckwin). Everyone behind the pieces is named in the [credits](#credits) at the bottom.
+
+## What you get
+
+|  |  |
+| --- | --- |
+| **Send exactly what you want.** The whole screen, or one app window. Pick the simulator and nothing else on your desk goes to the goggles, and you can switch what you send mid-session without disconnecting. | **One window, plain words.** Connect and Stop, a frame rate picker, five live numbers, and a session log that says what happened in words a person would use. |
+| **Setup that does itself.** The first connect sets everything up, about a minute. Later connects take seconds. | **Installs like an app.** On the Mac, a standard installer package that puts DayLink in Applications and a shortcut on the Desktop. No tools to gather, nothing to build. |
+| **Your goggles stay your goggles.** Firmware checked first, nothing written to the goggles' system partition, and DayLink's files can be removed from the goggles completely. | **Help from a person.** The help pages walk the whole thing, and support goes to the person who built it. |
 
 ## Downloads
 
 The current build is **DayLink 0.9 Preview**.
 
-- **Mac:** [DayLink-0.9-Mac.pkg](https://github.com/brockbrownorg/daylink/releases/download/v0.9/DayLink-0.9-Mac.pkg), signed and notarized by Apple. The same download, with the steps written out, is on the [download page](https://getdaylink.com/buy/).
-- **Windows:** in development. The Windows build is getting more testing before it joins the downloads. The Windows source is in this repository in the meantime.
+| Mac | Windows |
+| --- | --- |
+| **PREVIEW BUILD** | **IN DEVELOPMENT** |
+| Apple Silicon (M1 or newer), macOS 14 or later. Signed and notarized by Apple. | Windows 10 or 11. Getting more testing before it joins the downloads. |
+| [DayLink-0.9-Mac.pkg](https://github.com/brockbrownorg/daylink/releases/download/v0.9/DayLink-0.9-Mac.pkg) | The Windows source is in this repository. |
 
-## What you get
-
-- **Send exactly what you want.** The whole screen, or one app window. Pick the simulator and nothing else on your desk goes to the goggles, and you can switch what you send mid-session without disconnecting.
-- **One window, plain words.** Connect and Stop, a frame rate picker, five live numbers, and a session log that says what happened in words a person would use.
-- **Setup that does itself.** The first connect sets everything up, about a minute. Later connects take seconds.
-- **Installs like an app.** On the Mac, a standard installer package that puts DayLink in Applications and a shortcut on the Desktop. No tools to gather, nothing to build.
-- **Your goggles stay your goggles.** Firmware checked first, nothing written to the goggles' system partition, and DayLink's files can be removed from the goggles completely.
-- **Help from a person.** The help pages walk the whole thing, and support goes to the person who built it.
+The same Mac download, with the steps written out, is on the [download page](https://getdaylink.com/buy/).
 
 ## Requirements
 
@@ -73,4 +106,4 @@ DayLink stands on open source work by people who shared what they built. Thank y
 
 ---
 
-DayLink is a [DayOneJourneys](https://www.youtube.com/@DayOneJourneys) project. Product site: [getdaylink.com](https://getdaylink.com)
+<p align="center">DayLink is a <a href="https://www.youtube.com/@DayOneJourneys">DayOneJourneys</a> project. Product site: <a href="https://getdaylink.com">getdaylink.com</a></p>
