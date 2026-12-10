@@ -1,0 +1,97 @@
+{
+  "adb": {
+    "bundledBytesBaseline": 19722944,
+    "note": "Copied from the build machine's Android SDK platform-tools. Redistribution position is an open P0 item (see DEPENDENCIES.md). The build records the actual adb version and SHA-256 into the app bundle's copy of this manifest; a build must never silently substitute a different adb.",
+    "sha256": null,
+    "status": "open-item",
+    "version": null
+  },
+  "assets": [
+    {
+      "bytes": 5912656,
+      "dest": "bin/toolya",
+      "license": "AGPL-3.0",
+      "name": "toolya-macos-arm64",
+      "sha256": "02d50d79a1779f84975726046cca18cc4f4c37e7a44560670bf07ae43bf1e28a",
+      "source": "grom-labs/toolya @ 62ad6ab50431ee711fc8c3356bfe6cfcd58458cf + toolya-serial.patch + toolya-ready-poll.patch"
+    },
+    {
+      "bytes": 98856,
+      "dest": "bin/sckcap",
+      "license": "MIT",
+      "name": "sckcap-macos-arm64",
+      "sha256": "c5fab9cb5cb8d4af94cc11e5eca8ec96f0364a16bcd92112deea79a56332f6a1",
+      "source": "suhocki/dji-goggles3-pc-display v1.0, scripts/sckcap"
+    },
+    {
+      "bytes": 962856,
+      "dest": "dist/",
+      "license": "AGPL-3.0",
+      "name": "natartos-eyepiece-dist.tar.gz",
+      "sha256": "a707317899e36e3ad21a05e0b3e6d0bdf901ced396d44b13e2c8ebda5a41197d",
+      "source": "natartos PR #5 @ f51ba1d + PR #4 @ 1229cb2 files, dm_noverity removed"
+    },
+    {
+      "bytes": 28892447,
+      "dest": "bin/ffmpeg",
+      "license": "GPL-3.0 (ffmpeg full build incl. libx264; source offer in SOURCE-AVAILABILITY.md)",
+      "name": "ffmpeg-macos-arm64",
+      "sha256": "e8d059f4af59554ff390a8d3038841bb78cf1f5bd66b83e0cf899f55999e3b65",
+      "source": "Martin Riedl static build for macOS arm64, build 1796396154_N-129481-gfd77d02270 (ffmpeg N-129481), https://ffmpeg.martin-riedl.de \u2014 verified Dec 8, 2026: thin arm64, minimum macOS 12.0, links system libraries only, libx264 present. The archive hash also matches the builder's published ffmpeg.zip.sha256.",
+      "url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1796396154_N-129481-gfd77d02270/ffmpeg.zip"
+    },
+    {
+      "bytes": 25272624,
+      "dest": "python/",
+      "license": "PSF-2.0 (Python Software Foundation License)",
+      "name": "python-macos-arm64",
+      "sha256": "36a3944fac60849b70a557f7b3ae6bbe71ffd8776a903b836e9517067de83f65",
+      "source": "python-build-standalone (Astral) cpython 3.12.16, aarch64-apple-darwin, install_only_stripped, release 20261201 \u2014 the interpreter is a single self-contained binary (minimum macOS 11.0, system libraries only); staged into payload/python and pruned at stage time to the interpreter plus the standard library the bundled scripts use (pip, Tcl/Tk, idle, ensurepip and the embedder's libpython are dropped).",
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.12.16%2B20261201-aarch64-apple-darwin-install_only_stripped.tar.gz"
+    }
+  ],
+  "daylinkVersions": [
+    "1.0",
+    "1.1"
+  ],
+  "python": {
+    "note": "Bundled (Dec 8, 2026): a portable CPython 3.12 ships inside the app at python/bin/python3 and runs the bridge and the virtual bridge. The customer's machine needs no Python and no Xcode Command Line Tools; the /usr/bin/python3 stub problem this entry used to record is closed.",
+    "runtime": "python/bin/python3",
+    "status": "bundled"
+  },
+  "release": {
+    "repo": "suhocki/dji-goggles3-pc-display",
+    "tag": "v1.0",
+    "tagCommit": "74ae79ea999a51deb9120c9ffe03068399cf86fd",
+    "urlBase": "https://github.com/suhocki/dji-goggles3-pc-display/releases/download/v1.0"
+  },
+  "schema": 1,
+  "streamcoreVersion": "1.0",
+  "vendored": [
+    {
+      "builds": "bin/sckenc via swiftc -O -o bin/sckenc scripts/sckenc/main.swift",
+      "license": "MIT",
+      "path": "scripts/sckenc/main.swift",
+      "sha256": "131052a83237784a89518804ef3a7a0c0c3c8150996cac6be163acec4f9680a9",
+      "source": "suhocki/dji-goggles3-pc-display main @ e8afdfc08d6995c8016e5983d28e2b396c38bb5f (postdates the v1.0 tag; pinned explicitly)"
+    },
+    {
+      "license": "MIT",
+      "path": "scripts/eyepiece.py",
+      "sha256": "caf65c7656361f8c0efe88614925829ac0ce3c1794a2063a251c347aaf730353",
+      "source": "DayLink reconstruction (Dec 6, 2026): rebuilt clean from pristine suhocki/dji-goggles3-pc-display main @ e8afdfc08d6995c8016e5983d28e2b396c38bb5f scripts/eyepiece.py (SHA-256 daf32bc9...), with the enumerated deviations in reconstruction/build/CORE-NOTES.md (UPD-03 sckenc rebuild guard; adb forward hardening; splash + two-connection handover; 5 s splash hold; startup ack gate; health-checked bridge reuse; --splash-only; buffered reader; --virtual). Bridge settle sleep retained; reconnect never sends QUIT. Dec 8, 2026: --crop x,y,w,h added \u2014 window mode on the --x264 path crops the sckcap frame (which has no window mode) to the picked app's window rect in output pixels, before the scale/pad; sckcap path only. Same day: with --app set, the capture stage is bin/sckwin (true window capture) when that binary exists, with a loud fallback to sckcap; --crop no longer applies on the sckwin path. Same day, later: the bridge health probe gained a second layer \u2014 after INFO, the splash keyframe goes out as a video AU and a frame ack (0x84) is required, with the \"hwdec: no free stream buffer\" LOG signature failing the probe at once (field session 152930: a borrowed bridge passed INFO while its decoder was wedged and the session sat at sent 0). Same day, later: the splash phase runs on the x264 path too (clip paced while the encoder spins up, handover at the first keyframe); --switching plays the switching card and --loading the loading card in splash-only mode; splash-only reconnects and resumes after a lost connection instead of exiting. Same day, later: ffmpeg resolves from the bundled ../bin/ffmpeg first (a customer Mac has no ffmpeg installed), falling back to PATH; the resolved path is printed at encoder start."
+    },
+    {
+      "license": "DayLink original work (DayOneJourneys)",
+      "path": "scripts/virtual_bridge.py",
+      "sha256": "e311dc016b1b78a06af3ac3bdd3692608a592dca6ac456f52b5ca41ae4b32f04",
+      "source": "DayLink's own Virtual Goggles bridge, written fresh for DayLink (docs/VIRTUAL-GOGGLES-SPEC.md): a protocol-faithful simulated Eyepiece endpoint for hardware-free testing and troubleshooting, bundled in the 1.1 beta. No third-party code. Acks are consume-only with labeled-simulated timing by default; an ffmpeg decode mode exists behind --decode but is experimental (pipe-fed ffmpeg carried ~2 s of pipeline buffering in testing, which swamps the timings it would measure). Its presence in the beta is flagged for the 1.1 licensing and release review; the release gate decides whether it stays in the commercial build."
+    },
+    {
+      "license": "MIT",
+      "path": "scripts/sckwin/main.swift",
+      "sha256": "1bfbce565747d73ed4970c8a21da2f342ad447f44dc66ce4acb073072c014757",
+      "source": "DayLink (Dec 8, 2026): fork of suhocki/dji-goggles3-pc-display scripts/sckcap/main.swift (MIT) with the window selection from scripts/sckenc/main.swift grafted in \u2014 an SCStream over a desktop-independent window filter writing NV12 to stdout. Compiled with swiftc to bin/sckwin; fetch-streamcore.sh wiring follows the field proof. Startup fix (Dec 8): the shareable-content fetch order mirrors sckenc (on-screen fetch first, all-windows search second) \u2014 going straight to the all-windows fetch died at startup in CGS_REQUIRE_INIT. CGS fix (Dec 8, later): a create-and-discard VTCompressionSession on the main thread before capture, mirroring sckenc startup \u2014 the uninitialized build aborted in CGS_REQUIRE_INIT on window-filter start (A/B verified against sckenc standalone). The earlier fetch-order mirroring is retained but was not the fix. Diagnostic build (Dec 8, later still): the init replica was made faithful to makeSession (real callback, hardware spec, properties, PrepareToEncodeFrames, session kept alive, status logged) after the shallow replica failed, and SCKWIN_DIAG=1 breadcrumbs were added before every startup step to localize the CGS_REQUIRE_INIT abort. Root cause found by breadcrumb (Dec 8): the abort sits at SCContentFilter(desktopIndependentWindow:) \u2014 both working references create a display filter first, which initializes the process window-server connection; this fork had restructured that call into the display-only branch. The Task now creates the display filter unconditionally before the window branch, mirroring sckenc. Green-screen fix (Dec 8, later): the idle filler's initial frame is now limited-range black (Y=16, U=V=128) instead of all-zero bytes, whose zeroed chroma rendered bright green until the captured window produced its first real frame."
+    }
+  ]
+}
