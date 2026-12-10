@@ -1,0 +1,24 @@
+# Build output
+bin/
+obj/
+dist/
+dist-x64/
+dist-arm64/
+installer/output/
+
+# Assembled app bundles and packages
+*.app/
+*.pkg
+*.exe
+*.icns
+
+# Python caches
+__pycache__/
+*.pyc
+
+# Local-only material — never publish
+mac-bound/
+ga/
+signing/
+
+.DS_Store
