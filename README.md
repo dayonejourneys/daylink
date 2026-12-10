@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/brockbrownorg/daylink/releases/download/v0.9/DayLink-0.9-Mac.pkg"><img src="readme-assets/btn-download-mac.png" width="280" alt="Download for Mac"></a>
+  <a href="https://beta.getdaylink.com"><img src="readme-assets/btn-download-mac.png" width="280" alt="Download for Mac"></a>
   <a href="#installing-on-a-mac"><img src="readme-assets/btn-how.png" width="280" alt="How it installs"></a>
 </p>
 
@@ -65,7 +65,7 @@ The current build is **DayLink 0.9 Preview**.
 | --- | --- |
 | **PREVIEW BUILD** | **IN DEVELOPMENT** |
 | Apple Silicon (M1 or newer), macOS 14 or later. Signed and notarized by Apple. | Windows 10 or 11. Getting more testing before it joins the downloads. |
-| [DayLink-0.9-Mac.pkg](https://github.com/brockbrownorg/daylink/releases/download/v0.9/DayLink-0.9-Mac.pkg) | The Windows source is in this repository. |
+| [DayLink-0.9-Mac.pkg](https://beta.getdaylink.com) | The Windows source is in this repository. |
 
 The same Mac download, with the steps written out, is on the [download page](https://getdaylink.com/buy/).
 
