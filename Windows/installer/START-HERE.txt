@@ -1,0 +1,46 @@
+====================================================================
+DayLink installer package
+====================================================================
+
+Everything needed to install DayLink, for Windows and for Mac,
+organized in two folders.
+
+WINDOWS\
+  DayLink-Setup.iss     The professional installer script (Inno
+                        Setup). Compile it with build-installer.bat
+                        on a Windows PC to get DayLink-Setup-1.0.0.exe,
+                        the single file you hand to a user.
+  build-installer.bat   Builds the installer (needs Inno Setup 6,
+                        free) after build.bat has built the app.
+  install.bat           The script installer: double click, no
+  install.ps1           Inno Setup needed. Installs the app, the
+  engine-setup.ps1      engine tools, and the shortcuts.
+  uninstall.bat         Clean removal for the script install:
+  uninstall.ps1         goggles cleanup first, then shortcuts
+                        and the whole install folder. (The Setup
+                        package has its own uninstaller in
+                        Settings > Apps.)
+  README.txt            The customer readme for the Windows
+                        version. It ships inside the package and
+                        is shown at the end of setup.
+  THIRD-PARTY-NOTICES.txt
+                        Licenses for the open source components.
+
+MAC\
+  Install-DayLink-Mac.command
+                        Double click on a Mac: builds DayLink from
+                        the included source (Apple Silicon, arm64),
+                        installs it to /Applications and the Desktop,
+                        and opens it.
+  Uninstall-DayLink.command
+                        Clean removal on a Mac: the app, its
+                        Desktop copy, its settings, and optionally
+                        the goggles' mod files.
+  GogglesLink\          The complete DayLink Mac app source that
+                        the installer builds.
+  README.txt            The customer readme for the Mac version.
+
+The full project (source for both versions, developer readme) lives
+in the daylink-windows and GogglesLink project folders.
+
+====================================================================
