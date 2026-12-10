@@ -1,0 +1,64 @@
+DayLink — Third-Party Notices
+==============================
+
+DayLink includes open-source components (collectively, DayLink
+StreamCore). Their licenses and the complete corresponding source
+accompany DayLink as described in SOURCE-AVAILABILITY.md, shipped
+with this application. This file is a summary of notices; the full
+license texts are in the StreamCore source repository.
+
+----------------------------------------------------------------
+toolya
+Copyright (c) 2026 grom-labs
+Licensed under the GNU Affero General Public License v3 (AGPL-3.0).
+Source: https://github.com/grom-labs/toolya
+
+In accordance with toolya's additional attribution term
+(AGPL section 7(b)):
+
+toolya — https://toolya.dev
+
+----------------------------------------------------------------
+natartos, including the Eyepiece mods and bridge
+Copyright (c) 2026 grom-labs. The Eyepiece bridge is by zuim.
+Licensed under the GNU Affero General Public License v3 (AGPL-3.0).
+Source: https://github.com/grom-labs/natartos
+natartos is not affiliated with DJI, and DJI does not endorse it.
+
+----------------------------------------------------------------
+sckcap, sckenc, eyepiece.py (dji-goggles3-pc-display)
+Copyright (c) 2026 suhocki
+Licensed under the MIT License.
+Source: https://github.com/suhocki/dji-goggles3-pc-display
+DayLink's streaming solution comes from this project: its Mac
+sender is the foundation DayLink builds on directly.
+
+----------------------------------------------------------------
+adb (Android Debug Bridge)
+Copyright (c) Google LLC / The Android Open Source Project.
+adb is a component of the Android SDK platform-tools, distributed
+under the Android SDK License Agreement. Its redistribution
+position in this product is under review; see the DayLink
+dependency documentation.
+
+----------------------------------------------------------------
+ffmpeg
+Copyright (c) the FFmpeg developers. ffmpeg is distributed under
+the GNU General Public License (GPL) version 3, because this
+build includes the libx264 encoder. DayLink bundles a static
+build for macOS (Apple Silicon) by Martin Riedl
+(https://ffmpeg.martin-riedl.de). The corresponding source code
+is available from https://ffmpeg.org; see SOURCE-AVAILABILITY.md.
+
+----------------------------------------------------------------
+Python
+Copyright (c) the Python Software Foundation. Python is
+distributed under the Python Software Foundation License.
+DayLink bundles a portable CPython 3.12 build from the
+python-build-standalone project (Astral,
+https://github.com/astral-sh/python-build-standalone) to run
+its bridge scripts.
+
+----------------------------------------------------------------
+DayLink is an independent product of DayOneJourneys and is not
+affiliated with or endorsed by DJI.
