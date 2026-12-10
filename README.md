@@ -98,7 +98,7 @@ Source-available. DayLink's own code is under the PolyForm Noncommercial License
 
 DayLink stands on open source work by people who shared what they built. Thank you, all of you.
 
-- **@suhocki** — [dji-goggles3-pc-display](https://github.com/suhocki/dji-goggles3-pc-display): the Mac sender that StreamCore grew from. Screen capture, hardware encoding, and the working path into the goggles started here.
+- **@suhocki** — [dji-goggles3-pc-display](https://github.com/suhocki/dji-goggles3-pc-display): the Mac sender that StreamCore grew from. Screen capture, hardware encoding, and the working path into the goggles all started here, and because he shared it openly under the MIT license, DayLink could grow from it. This project exists because he built that first and gave it away. Thank you, sincerely.
 - **@grom-labs** — [toolya](https://github.com/grom-labs/toolya) and [natartos](https://github.com/grom-labs/natartos): toolya opens the door to the Goggles 3 (ADB access, temporary until a reboot), and natartos is the mod framework that runs on the goggles.
 - **@zuim** — the Eyepiece bridge in natartos, and [eyepiece-pc](https://github.com/zuim/eyepiece-pc): the bridge on the goggles that takes the stream in, decodes it, and puts it on the display.
 - **Google** — [adb](https://developer.android.com/tools/adb), the Android Debug Bridge: the link between the computer and the goggles that all of this talks over.
