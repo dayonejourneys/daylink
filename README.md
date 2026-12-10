@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/Version-0.9%20Preview-E8A33D?style=flat-square" alt="Version 0.9 Preview">
   <img src="https://img.shields.io/badge/Mac-Apple%20Silicon-00345C?style=flat-square" alt="Mac: Apple Silicon">
   <img src="https://img.shields.io/badge/Windows-In%20Development-51606F?style=flat-square" alt="Windows: in development">
-  <img src="https://img.shields.io/badge/License-PolyForm%20Noncommercial-00345C?style=flat-square" alt="License: PolyForm Noncommercial">
+  <img src="https://img.shields.io/badge/License-AGPLv3-blue.svg" alt="License: AGPLv3">
 </p>
 
 <p align="center">
@@ -92,7 +92,7 @@ The [help pages](https://getdaylink.com/help/) cover installing, connecting, and
 
 ## License
 
-Source-available. DayLink's own code is under the PolyForm Noncommercial License 1.0.0 — free for any noncommercial use; commercial use requires permission. The upstream parts DayLink builds on keep their own licenses. See LICENSING.md for the full map.
+Open source. DayLink's own code is under the GNU Affero General Public License 3.0 — free to use, study, modify, and share, including commercially, as long as derivatives stay open under the same license. The upstream parts DayLink builds on keep their own licenses. See LICENSING.md for the full map.
 
 ## Credits
 
