@@ -6,7 +6,11 @@
   order is the shipped order (SPEC section 4): header, status card,
   source card, stats row, console card, footer. The root Grid carries
   Padding 16 — even 16 on all four sides at every window size; what
-  flexes is the console row (the only * row), never the margins.
+  flexes is the console row (the only * row), never the margins. The
+  console row also carries a minimum height: in Brock's first field
+  screenshot (Dec 11, 2026) the expanded checks starved it to a thin
+  strip at the default size, so the row can no longer be squeezed
+  below a working console — header, five log lines, Saved-as line.
 
   Controls are inert except window behaviors: the checks Expander
   expands/collapses, the source tiles select, the frame-rate radios select.
@@ -21,7 +25,8 @@
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     Title="DayLink">
 
-    <Grid x:Name="RootGrid" Padding="16" RowSpacing="12" Loaded="RootGrid_Loaded">
+    <Grid x:Name="RootGrid" Padding="16" RowSpacing="12" Loaded="RootGrid_Loaded"
+          FontFamily="{StaticResource AppFontFamily}">
         <Grid.Resources>
             <!-- Console rows sit tight and never show selection or
                  hover fills (the ListView's state brushes are
@@ -42,7 +47,13 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
+            <!-- Console row: * so it absorbs resize growth, with a
+                 floor of 196 — the card's header (~28) and Saved-as
+                 row (~30), the card's own padding and spacing (~40),
+                 and a well of ~98, five log lines at shell size. The
+                 default window height grew to fit this floor with
+                 the checks expanded (see MainWindow.xaml.cs). -->
+            <RowDefinition Height="*" MinHeight="196" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
@@ -383,11 +394,15 @@
                     </StackPanel>
                 </Grid>
 
-                <Border Grid.Row="1" Background="{StaticResource ConsoleWellBrush}" CornerRadius="8"
+                <Border x:Name="ConsoleWell" Grid.Row="1" Background="{StaticResource ConsoleWellBrush}" CornerRadius="8"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <!-- The console reads in the app font like
+                         everything else (Brock, Dec 11, 2026: the
+                         font changes app-wide, console included) —
+                         a rounded sans, no monospace switch. -->
                     <ListView x:Name="ConsoleList" Background="Transparent" SelectionMode="None"
                               IsItemClickEnabled="False" Padding="6"
-                              FontFamily="Consolas" FontSize="12"
+                              FontFamily="{StaticResource AppFontFamily}" FontSize="12"
                               ItemContainerStyle="{StaticResource ConsoleItemStyle}"
                               ScrollViewer.VerticalScrollBarVisibility="Auto">
                         <ListView.Resources>

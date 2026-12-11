@@ -75,6 +75,19 @@
          less dependency on the startup path). The asset itself is the
          shipping app's logo, shared with the WinForms project. -->
     <Content Include="..\assets\DayOneJourneysLogo.png" Link="Assets\DayOneJourneysLogo.png" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The bundled app font (Brock, Dec 11, 2026): Nunito Regular /
+         SemiBold / Bold (SIL Open Font License 1.1; OFL.txt ships
+         beside them), referenced from App.xaml as ms-appx assets.
+         The files sit in this project's Assets\Fonts and reach the
+         output through the project's default content glob; Update
+         pins their copy behavior on those globbed items. The publish
+         target below independently guarantees them: if they are ever
+         missing from the build output, the publish FAILS rather than
+         shipping an app whose font silently falls back. -->
+    <Content Update="Assets\Fonts\Nunito-Regular.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="Assets\Fonts\Nunito-SemiBold.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="Assets\Fonts\Nunito-Bold.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="Assets\Fonts\OFL.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!--
@@ -103,9 +116,16 @@
     <ItemGroup>
       <_AppXamlResources Include="$(OutDir)**\*.xbf" />
       <_AppXamlResources Include="$(OutDir)$(AssemblyName).pri" />
+      <!-- The bundled fonts ride the same rescue (Dec 11, 2026):
+           ms-appx font references resolve against the app folder,
+           so a publish missing Assets\Fonts would render the whole
+           app in the fallback face with no error anywhere. -->
+      <_AppXamlResources Include="$(OutDir)Assets\Fonts\*" />
     </ItemGroup>
     <Error Condition="'@(_AppXamlResources)' == ''"
            Text="No compiled XAML (.xbf) or app resource index ($(AssemblyName).pri) found in $(OutDir) - the publish output would be unable to open a window. Refusing to produce it." />
+    <Error Condition="!Exists('$(OutDir)Assets\Fonts\Nunito-Regular.ttf') Or !Exists('$(OutDir)Assets\Fonts\Nunito-SemiBold.ttf') Or !Exists('$(OutDir)Assets\Fonts\Nunito-Bold.ttf')"
+           Text="The bundled Nunito fonts are missing from $(OutDir)Assets\Fonts - the publish output would silently fall back to Segoe UI everywhere. Refusing to produce it." />
     <Copy SourceFiles="@(_AppXamlResources)"
           DestinationFiles="@(_AppXamlResources->'$(PublishDir)%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />

@@ -26,9 +26,12 @@ three stock `RadioButton`s), the five stat tiles, the console card (a
 `ListView` in the #0B1526 well showing the standard startup lines as
 sample items), and the footer line. Layout order is the shipped
 order; the root `Grid` carries `Padding="16"` at every window size
-and the console row is the only flexing row. Default size ~880×760,
-minimum 560×640 (enforced by a resize clamp — WinUI has no
-minimum-size property).
+and the console row is the only flexing row — with a floor (below).
+Default size 880×944, minimum 560×908 (enforced by a resize clamp —
+WinUI has no minimum-size property). The height grew from the
+evaluation's 760/640 with the console floor: with the checks
+expanded, the content itself measures ~880 DIP tall, and the minimum
+tracks the content, per Brock's standing rule.
 
 **Controls are inert** except window behaviors: resize, the Expander,
 tile selection, frame-rate selection. No engine, no settings writes.
@@ -47,6 +50,56 @@ brushes over Mica; corners are Fluent tokens (4/8), not the Mac
 radii. No code-drawn surfaces anywhere — the dropped WinForms
 flourishes (glow halo, whisper, sheen, lit edge, Connect gradient)
 stay dropped.
+
+## The Chrome frame (Brock's Round 1 verdict, Dec 11, 2026)
+
+Judging the shell beside a Chrome window, Brock approved the overall
+look and directed the frame toward Chrome: "the title bar is black,
+a little bit more softer on the rounded corners, whatever Chrome is
+doing, make it look more like that, the font as well." Applied:
+
+- **Black title bar, standard frame kept.** `ExtendsContentIntoTitleBar`
+  stays off (the deferral below stands); the standard WinUI title
+  bar is colored through `AppWindow.TitleBar` in `MainWindow` —
+  background #202124 (Chrome's dark frame gray), white title text
+  and caption glyphs, transparent button rests, #3F4042 hover /
+  #515356 pressed, and a matching inactive set (same near-black,
+  dimmed #9AA0A6 text) so the bar never flashes light when the
+  window loses focus. Limits of the standard frame, on record: the
+  coloring API shades all three caption buttons uniformly, so there
+  is no per-button red close hover (Chrome draws its own buttons;
+  a self-drawn frame is the deferred decision), and a refused color
+  set simply leaves the standard frame — the calls are guarded and
+  logged.
+- **Rounder corners, as far as the OS offers.** `MainWindow` requests
+  `DWMWCP_ROUND` (DWM attribute 33) via plain `DllImport` marshaling
+  — no unsafe code. Honest limit: on Windows 11 a standard window is
+  already rounded at the OS's radius (~8 px); the preference asks
+  for the roundest state the OS hands a standard window, and the
+  call is logged with its answer. Chrome's larger radius comes from
+  Chrome drawing its own frame, which this app does not do.
+- **Font: Nunito, bundled.** The app font is **Nunito** (© 2014 The
+  Nunito Project Authors), licensed under the **SIL Open Font
+  License, Version 1.1** — a rounded sans chosen in Chrome's softer
+  direction. Static Regular (400), SemiBold (600) and Bold (700)
+  TTFs ship as app content in `Assets\Fonts\` (fetched from Google
+  Fonts; the license text ships beside them as `OFL.txt`) and are
+  composed into one family in `App.xaml`: the
+  `ContentControlThemeFontFamily` theme key is overridden with it,
+  and the same value under the `AppFontFamily` key is set explicitly
+  on the root grid and the console — the console reads in Nunito
+  too, no monospace. Segoe UI is the last entry in the family
+  string, so a font file that ever fails to load degrades to
+  today's look instead of failing. The csproj's publish target
+  fails the publish if the three TTFs are missing from the build
+  output, and startup logs whether they were found beside the exe.
+- **Console floor.** Brock's first screenshot showed the expanded
+  checks squeezing the console card to a thin strip. The console
+  row now has `MinHeight="196"` (header, a ~98 DIP well — the five
+  startup lines whole — and the Saved-as row), and the default and
+  minimum window heights grew to fit it (above). The layout audit
+  reports the console card's and well's actual heights on every
+  run, so the next field log settles the fix numerically.
 
 ## Startup armor (Program.cs) — carried from Round 0, unchanged in behavior
 
@@ -72,9 +125,15 @@ On load and on resize-settle (450 ms after the last size change),
 pixels, root size in DIP, the rasterization scale, the four padding
 measurements against the 16 px invariant, per-element bounds for the
 header, cards, stats row, console, footer, Connect button and tiles,
-and a clipped/overflow verdict. It exists because Dec 5's field
-failure was "exists in code, never painted" — the audit is how a
-field run proves the layout instead of asserting it.
+a clipped/overflow verdict, and a dedicated console line — the
+console card's and well's actual heights against their 196 DIP row
+floor (added with the Chrome-frame round, after Brock's first
+screenshot showed the console starved to a strip). Startup also logs
+the frame and font facts: the title-bar coloring, the corner
+preference request and its answer, and whether the bundled Nunito
+files were found beside the exe. The audit exists because Dec 5's
+field failure was "exists in code, never painted" — the audit is how
+a field run proves the layout instead of asserting it.
 
 ## Failure trigger (the gate test)
 
@@ -149,7 +208,9 @@ reinstalling or uninstalling.
   handling against the header's pill and About button; it is a
   one-property change that can ride a later round on its own if the
   look is wanted, and the title bar was the highest-risk surface in
-  the whole WinForms line.
+  the whole WinForms line. The Chrome-frame round (above) colored
+  the standard bar instead of extending into it — the low-risk half
+  of the Chrome look, taken first on purpose.
 - **Adaptive breakpoints** (stats wrap 3+2 at 640–899 px, tiles stack
   below 640 px): restructuring grid columns needs either code-behind
   layout switching or a wrap layout that gives up the even stretch at

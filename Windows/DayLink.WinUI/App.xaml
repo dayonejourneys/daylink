@@ -3,9 +3,9 @@
   Deliberately minimal (FLUENT-EVALUATION.md section 5): the less XAML
   there is to parse at startup, the smaller the fail-fast surface that
   no managed handler can see. What lives here: the pinned theme, ONE
-  merged dictionary, and the app's named resource dictionary (brand
-  brushes and the shell's control styles) — declarative resources
-  only, no control instances. Control templates are parsed lazily,
+  merged dictionary, and the app's named resource dictionary (the
+  bundled app font, brand brushes and the shell's control styles) —
+  declarative resources only, no control instances. Control templates are parsed lazily,
   when a control first instantiates them, not at Application startup.
 
   The one merge is XamlControlsResources, and it is not optional:
@@ -41,6 +41,32 @@
                      comment for the field failure that proved it. -->
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
+
+            <!-- App font (Brock, Dec 11, 2026 — "the font as well",
+                 judging the shell beside a Chrome window): Nunito, a
+                 rounded sans in the direction of Chrome's softness,
+                 replacing the default Segoe UI Variable look app-wide.
+                 Three static weights (Regular 400, SemiBold 600,
+                 Bold 700) are bundled as app content under
+                 Assets\Fonts and composed into one family: DirectWrite
+                 groups the files by their shared family name and maps
+                 FontWeight requests across them. Segoe UI rides last
+                 in the string as the fallback — if a font file ever
+                 fails to load, the app renders in Segoe rather than
+                 failing. Nunito is licensed under the SIL Open Font
+                 License 1.1 (© 2014 The Nunito Project Authors); the
+                 license text ships beside the fonts as
+                 Assets\Fonts\OFL.txt.
+                 ContentControlThemeFontFamily is the theme key every
+                 stock control and text style reads its font from, so
+                 overriding it here re-fonts the app; AppFontFamily is
+                 the same value under an app key, applied explicitly
+                 where inheritance must be guaranteed (the root grid,
+                 the console). FontIcon/SymbolIcon glyphs read
+                 SymbolThemeFontFamily, a different key, and are
+                 untouched. -->
+            <FontFamily x:Key="ContentControlThemeFontFamily">ms-appx:///Assets/Fonts/Nunito-Regular.ttf#Nunito, ms-appx:///Assets/Fonts/Nunito-SemiBold.ttf#Nunito, ms-appx:///Assets/Fonts/Nunito-Bold.ttf#Nunito, Segoe UI</FontFamily>
+            <FontFamily x:Key="AppFontFamily">ms-appx:///Assets/Fonts/Nunito-Regular.ttf#Nunito, ms-appx:///Assets/Fonts/Nunito-SemiBold.ttf#Nunito, ms-appx:///Assets/Fonts/Nunito-Bold.ttf#Nunito, Segoe UI</FontFamily>
 
             <!-- Brand brushes (FLUENT-EVALUATION.md section 2): named,
                  app-scoped, applied explicitly to named controls; the
