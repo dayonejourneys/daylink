@@ -28,11 +28,12 @@
 
 <p align="center">
   <img src="https://getdaylink.com/assets/help-main.jpg" width="680" alt="The DayLink window on a Mac: what to send, Connect, the live numbers, and the session log">
+  <br><sub>DayLink for Mac: the main window on macOS, with what to send, Connect, the live numbers, and the session log.</sub>
 </p>
 
 <p align="center">
   <img src="readme-assets/app-windows.jpg" width="680" alt="The DayLink window on Windows: what to send, Connect, the live numbers, and the session log">
-  <br><sub>The Windows app, in its new Fluent design</sub>
+  <br><sub>DayLink for Windows: the same window in its new Fluent design, now in testing.</sub>
 </p>
 
 ## Why it exists
