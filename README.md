@@ -30,6 +30,11 @@
   <img src="https://getdaylink.com/assets/help-main.jpg" width="680" alt="The DayLink window on a Mac: what to send, Connect, the live numbers, and the session log">
 </p>
 
+<p align="center">
+  <img src="readme-assets/app-windows.jpg" width="680" alt="The DayLink window on Windows: what to send, Connect, the live numbers, and the session log">
+  <br><sub>The Windows app, in its new Fluent design</sub>
+</p>
+
 ## Why it exists
 
 Weather grounds real flights. Wind, rain, early dark and cold take days off the calendar, and skills fade while the goggles sit in a case. The goal from the start: keep us flying, in the same DJI Goggles 3 we fly with outside, on the days the weather says no.
