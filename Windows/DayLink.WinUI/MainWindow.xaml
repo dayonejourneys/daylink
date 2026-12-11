@@ -9,7 +9,7 @@
   flexes is the console row (the only * row), never the margins.
 
   Controls are inert except window behaviors: the checks Expander
-  expands/collapses, the source tiles select, the FPS segment selects.
+  expands/collapses, the source tiles select, the frame-rate radios select.
   No engine, no settings writes — wiring is Round 2. The InfoBar row
   from the evaluation's layout map lands with the banners in Round 2;
   every banner is state-driven and no banner state exists yet.
@@ -285,11 +285,22 @@
                     <Button Grid.Column="1" Content="■  Stop" IsEnabled="False" Margin="8,0,0,0" Padding="16,9" />
                     <TextBlock Grid.Column="3" Text="Frame rate" Style="{ThemeResource BodyStrongTextBlockStyle}"
                                VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <muxc:Segmented x:Name="FpsSegmented" Grid.Column="4" SelectedIndex="0" VerticalAlignment="Center">
-                        <muxc:SegmentedItem Content="60 fps" />
-                        <muxc:SegmentedItem Content="100 fps" />
-                        <muxc:SegmentedItem Content="120 fps" />
-                    </muxc:Segmented>
+                    <!-- Frame-rate choice: three stock RadioButtons in
+                         one group, 60 selected — the selection semantics
+                         the evaluation assigned to the stock Segmented
+                         control. Segmented is not part of the Windows
+                         App SDK: it is a Windows Community Toolkit
+                         control (CommunityToolkit.WinUI.Controls), and
+                         Microsoft.UI.Xaml.Controls in the pinned 2.7.2
+                         has no such type (CS0234, CI run 48837195567).
+                         A new Toolkit dependency for one three-way
+                         choice was not taken; the substitution is on
+                         record in BUILD-LOG and README-Round1.md. -->
+                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <RadioButton GroupName="FpsRates" Content="60 fps" IsChecked="True" MinWidth="0" />
+                        <RadioButton GroupName="FpsRates" Content="100 fps" MinWidth="0" />
+                        <RadioButton GroupName="FpsRates" Content="120 fps" MinWidth="0" />
+                    </StackPanel>
                 </Grid>
 
                 <TextBlock Text="Stop ends the stream only." Style="{ThemeResource CaptionTextBlockStyle}"

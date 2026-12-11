@@ -11,10 +11,10 @@ namespace DayLink.WinUI;
 /// <summary>
 /// Round 1 shell window (FLUENT-EVALUATION.md section 7): the full
 /// Fluent layout — Mica backdrop, stock caption buttons, header,
-/// status/checks card, source tiles, FPS segment, five stat tiles,
-/// console card, footer — with no engine wiring. Controls are inert
-/// except window behaviors: resize, the checks Expander, tile and
-/// segment selection. The app is pinned dark in App.xaml
+/// status/checks card, source tiles, frame-rate radios, five stat
+/// tiles, console card, footer — with no engine wiring. Controls are
+/// inert except window behaviors: resize, the checks Expander, tile
+/// and frame-rate selection. The app is pinned dark in App.xaml
 /// (Brock, Dec 11, 2026), so the stock frame and every control render
 /// dark regardless of the Windows theme.
 ///

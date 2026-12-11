@@ -21,8 +21,8 @@ wordmark, PREVIEW badge, subtitle, status pill, About button), the
 status card with the checklist as an `Expander` (five startup check
 rows, all passing, under the one-line Ready summary), the source card
 ("What to send" — Full Screen / App Window tiles as card-templated
-`RadioButton`s, flat brand-blue Connect, the stock `Segmented`
-frame-rate control), the five stat tiles, the console card (a
+`RadioButton`s, flat brand-blue Connect, the frame-rate choice as
+three stock `RadioButton`s), the five stat tiles, the console card (a
 `ListView` in the #0B1526 well showing the standard startup lines as
 sample items), and the footer line. Layout order is the shipped
 order; the root `Grid` carries `Padding="16"` at every window size
@@ -31,7 +31,7 @@ minimum 560×640 (enforced by a resize clamp — WinUI has no
 minimum-size property).
 
 **Controls are inert** except window behaviors: resize, the Expander,
-tile selection, segment selection. No engine, no settings writes.
+tile selection, frame-rate selection. No engine, no settings writes.
 Wiring is Round 2; the picker and About dialogs are Round 3.
 
 **Theme (Brock, Dec 11, 2026): pin Dark always.** `App.xaml` sets
@@ -109,6 +109,23 @@ app or the Round 0 spike). It deliberately has no taskkill step: the
 shell exe is named `DayLink.exe`, and killing by image name would
 also kill the shipping app. Close the Round 1 window before
 reinstalling or uninstalling.
+
+## Divergence from the evaluation, on record
+
+- **Frame-rate control (evaluation section 2, P7/P8):** the
+  evaluation prescribed the stock `Segmented` control. There is no
+  such type in the Windows App SDK: `Segmented` is a Windows
+  Community Toolkit control (`CommunityToolkit.WinUI.Controls`,
+  separate NuGet package), and `Microsoft.UI.Xaml.Controls` in the
+  pinned 2.7.2 does not contain it — CI run 48837195567 failed with
+  CS0234 in the generated `MainWindow.g.i.cs`. Rather than add a
+  Toolkit dependency for one three-way choice, the shell uses three
+  stock `RadioButton`s in one group with the same selection
+  semantics (single choice, 60 fps selected by default), styled by
+  the stock template and theme resources only. If the real
+  `Segmented` look is wanted later, it arrives as a deliberate
+  dependency decision, not a drive-by. Full record in BUILD-LOG
+  (Round 1 fix 2).
 
 ## Deferred from the evaluation's Round 1 scope, with reasons
 

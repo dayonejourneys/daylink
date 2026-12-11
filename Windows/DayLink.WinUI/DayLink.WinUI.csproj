@@ -41,6 +41,18 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
+    <!-- AllowUnsafeBlocks is enabled ONLY for the Windows App SDK's
+         own generated code. The SDK build compiles tool-generated
+         interop sources into this assembly (XAML compiler and CsWinRT
+         output under obj), and their WinRT marshaling stubs use unsafe
+         constructs (pointer-typed ABI/vtable members); without
+         /unsafe the build fails with CS0227 on those generated files
+         (CI run 48837195567, Dec 11, 2026). No hand-written source in
+         this project uses unsafe — the token appears nowhere in the
+         tree, grep-verified — and this flag is not permission to add
+         any: a future hand-written unsafe construct needs its own
+         justification, not this one. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Hand-written Program.Main (the armor lives there), so the XAML
          compiler must not generate its own entry point. -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
