@@ -1,0 +1,76 @@
+name: WinUI Round 2 (wired shell)
+
+# Round 2 for the WinUI 3 rebuild (FLUENT-EVALUATION.md): the Round 1
+# shell wired to the DayLink.Engine library. Same pipeline Round 0
+# proved — restore -> Release build -> self-contained UNPACKAGED
+# folder publish for both RIDs, uploaded as artifacts. Packaging
+# (NSIS) happens on the Linux VM from the win-x64 artifact, as with
+# the shipping app.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [winui-round2]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Publish (${{ matrix.rid }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            platform: x64
+          - rid: win-arm64
+            platform: ARM64
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish self-contained (unpackaged folder)
+        shell: pwsh
+        run: >
+          dotnet publish Windows/DayLink.WinUI/DayLink.WinUI.csproj
+          -c Release
+          -r ${{ matrix.rid }}
+          -p:Platform=${{ matrix.platform }}
+          --self-contained true
+          -p:PublishReadyToRun=true
+          -o publish/${{ matrix.rid }}
+
+      - name: Verify publish output (compiled XAML and fonts present)
+        shell: pwsh
+        run: |
+          $publish = "publish/${{ matrix.rid }}"
+          # The app's own resource index and compiled XAML are what the
+          # first Round 0 field build shipped without (see
+          # DayLink.WinUI.csproj, target PublishAppXamlResources):
+          # unpackaged `dotnet publish` drops them, and without them
+          # the installed app dies in MainWindow's constructor with a
+          # XamlParseException. The bundled Nunito fonts ride the same
+          # rescue in the publish target; without them the app silently
+          # renders in the Segoe UI fallback. Fail here, in CI, instead
+          # of on a user's machine.
+          foreach ($required in 'DayLink.pri', 'App.xbf', 'MainWindow.xbf',
+                                'Assets/Fonts/Nunito-Regular.ttf',
+                                'Assets/Fonts/Nunito-SemiBold.ttf',
+                                'Assets/Fonts/Nunito-Bold.ttf',
+                                'Assets/Fonts/OFL.txt') {
+            if (-not (Test-Path "$publish/$required")) { throw "missing $required in $publish - the build would crash at startup or silently lose its font" }
+          }
+
+      - name: Upload publish folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: daylink-winui-round2-${{ matrix.rid }}
+          path: publish/${{ matrix.rid }}
+          if-no-files-found: error
