@@ -50,4 +50,38 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.4654" />
   </ItemGroup>
 
+  <!--
+    Unpackaged publish fix (field failure, Dec 11, 2026): `dotnet publish`
+    on an unpackaged WinUI 3 app (WindowsPackageType=None) silently drops
+    the XAML compiler's binary outputs from the publish set — the per-page
+    .xbf files are never enrolled in @(ResolvedFileToPublish), and the
+    app's own $(AssemblyName).pri resource index is not carried either
+    (the framework .pri files that ship come from NuGet package content;
+    only the leaf app's are dropped). The build output has them; the
+    publish folder — and therefore the NSIS installer built from it —
+    does not. At runtime, Application.LoadComponent cannot resolve the
+    ms-appx:/// URI for MainWindow.xaml and its constructor throws
+    XamlParseException ("XAML parsing failed"): exactly what the Round 0
+    spike did on the Latitude (session log
+    DayLink-2026-12-11-103129.log). This is a documented Windows App SDK
+    publish gap (microsoft/WindowsAppSDK#6394 covers the NativeAOT
+    variant); the standard workaround for unpackaged apps is a
+    post-publish copy from $(OutDir), applied here. The target FAILS the
+    publish when the files are absent, so a build that cannot open a
+    window can never ship silently again. The Actions workflow also
+    verifies the publish folder independently.
+  -->
+  <Target Name="PublishAppXamlResources" AfterTargets="Publish"
+          Condition="'$(WindowsPackageType)' == 'None'">
+    <ItemGroup>
+      <_AppXamlResources Include="$(OutDir)**\*.xbf" />
+      <_AppXamlResources Include="$(OutDir)$(AssemblyName).pri" />
+    </ItemGroup>
+    <Error Condition="'@(_AppXamlResources)' == ''"
+           Text="No compiled XAML (.xbf) or app resource index ($(AssemblyName).pri) found in $(OutDir) - the publish output would be unable to open a window. Refusing to produce it." />
+    <Copy SourceFiles="@(_AppXamlResources)"
+          DestinationFiles="@(_AppXamlResources->'$(PublishDir)%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
 </Project>
