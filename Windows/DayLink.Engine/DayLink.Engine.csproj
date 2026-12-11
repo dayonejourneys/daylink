@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    DayLink.Engine — the streaming engine as a class library
+    (FLUENT-EVALUATION.md section 1, Round 2, Dec 11, 2026).
+
+    The five Engine/*.cs files and GaSecret.cs were copied here
+    BYTE-IDENTICAL from the WinForms project (SHA-256 verified at the
+    move; they carry zero UI references — grep-verified again after
+    the move). The WinForms project keeps its own copies and stays
+    the shipping fallback line; this library is what the WinUI app
+    references. Any future engine change must be applied to both
+    copies or the two lines diverge silently — the byte-identity is
+    the contract.
+
+    Plain net8.0 on purpose: the engine's only platform surface is
+    kernel32/user32 P/Invoke via DllImport, which compiles against
+    the portable framework; nothing in these files needs the
+    -windows TFM. ToolRunner.EngineDir and the SessionLog header
+    read the EXECUTING assembly — this library — so the library
+    carries the product version (0.9 / "0.9") and its files land
+    beside the app exe, which is where the tools folder resolution
+    expects to run from.
+
+    GaSecret stays internal (its committed value is the empty stub;
+    release builds fill it from the private secret file, never
+    committed). InternalsVisibleTo("DayLink") lets the WinUI app —
+    assembly name DayLink — read it for the analytics ping, exactly
+    as the WinForms app reads its own copy.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>DayLink.Engine</AssemblyName>
+    <RootNamespace>DayLink.Windows</RootNamespace>
+    <Version>0.9.0</Version>
+    <InformationalVersion>0.9</InformationalVersion>
+    <Product>DayLink for Windows</Product>
+    <Company>DayOneJourneys</Company>
+    <Description>DayLink streaming engine: goggles USB pipeline, Eyepiece bridge client, ffmpeg sender.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="DayLink" />
+  </ItemGroup>
+
+</Project>
