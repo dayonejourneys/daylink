@@ -21,18 +21,22 @@
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     Title="DayLink">
 
-    <Window.Resources>
-        <!-- Console rows sit tight and never show selection or hover
-             fills (the ListView's state brushes are overridden on the
-             control itself, below); this style is the row geometry. -->
-        <Style x:Key="ConsoleItemStyle" TargetType="ListViewItem">
-            <Setter Property="Padding" Value="4,1" />
-            <Setter Property="MinHeight" Value="0" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-        </Style>
-    </Window.Resources>
-
     <Grid x:Name="RootGrid" Padding="16" RowSpacing="12" Loaded="RootGrid_Loaded">
+        <Grid.Resources>
+            <!-- Console rows sit tight and never show selection or
+                 hover fills (the ListView's state brushes are
+                 overridden on the control itself, below); this style
+                 is the row geometry. It lives on the root Grid, not on
+                 the Window: in WinUI 3 Window is not a FrameworkElement
+                 and has no Resources member in markup (WMC0011,
+                 CI run 48834693311). The style's only consumer, the
+                 console ListView, is inside this Grid. -->
+            <Style x:Key="ConsoleItemStyle" TargetType="ListViewItem">
+                <Setter Property="Padding" Value="4,1" />
+                <Setter Property="MinHeight" Value="0" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            </Style>
+        </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
