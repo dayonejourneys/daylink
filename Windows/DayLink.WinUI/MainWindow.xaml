@@ -110,7 +110,9 @@
         <!-- Status card (S3/S4/S10): headline, then the checklist as an
              Expander — collapsed it is the one-line Ready summary in
              its header; expanded it shows the five startup check rows.
-             Expanded here so the rows are part of the Round 1 verdict. -->
+             Starts collapsed at launch (Brock, Dec 11, 2026 — standing
+             direction, carries into the wired app in Round 2); the user
+             expands it by click when they want the rows. -->
         <Border x:Name="StatusCard" Grid.Row="1" Style="{StaticResource CardBorderStyle}">
             <Grid RowSpacing="10">
                 <Grid.RowDefinitions>
@@ -139,7 +141,7 @@
 
                 <Border Grid.Row="1" Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" />
 
-                <muxc:Expander x:Name="ChecksExpander" Grid.Row="2" IsExpanded="True"
+                <muxc:Expander x:Name="ChecksExpander" Grid.Row="2" IsExpanded="False"
                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                     <muxc:Expander.Header>
                         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
