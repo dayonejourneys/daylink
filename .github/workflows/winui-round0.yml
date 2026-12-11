@@ -45,6 +45,20 @@ jobs:
           -p:PublishReadyToRun=true
           -o publish/${{ matrix.rid }}
 
+      - name: Verify publish output (compiled XAML present)
+        shell: pwsh
+        run: |
+          $publish = "publish/${{ matrix.rid }}"
+          # The app's own resource index and compiled XAML are what the
+          # first field build shipped without (see DayLink.WinUI.csproj,
+          # target PublishAppXamlResources): unpackaged `dotnet publish`
+          # drops them, and without them the installed app dies in
+          # MainWindow's constructor with a XamlParseException. Fail
+          # here, in CI, instead of on a user's machine.
+          foreach ($required in 'DayLink.pri', 'App.xbf', 'MainWindow.xbf') {
+            if (-not (Test-Path "$publish/$required")) { throw "missing $required in $publish - the build would crash at startup" }
+          }
+
       - name: Upload publish folder
         uses: actions/upload-artifact@v4
         with:
