@@ -2,11 +2,25 @@
 <!--
   Deliberately minimal (FLUENT-EVALUATION.md section 5): the less XAML
   there is to parse at startup, the smaller the fail-fast surface that
-  no managed handler can see. What lives here: the pinned theme and
-  the app's named resource dictionary (brand brushes and the shell's
-  control styles) — declarative resources only, no control instances,
-  no merged dictionaries. Control templates are parsed lazily, when a
-  control first instantiates them, not at Application startup.
+  no managed handler can see. What lives here: the pinned theme, ONE
+  merged dictionary, and the app's named resource dictionary (brand
+  brushes and the shell's control styles) — declarative resources
+  only, no control instances. Control templates are parsed lazily,
+  when a control first instantiates them, not at Application startup.
+
+  The one merge is XamlControlsResources, and it is not optional:
+  the WinUI controls library's theme resources — the TextFillColor*
+  and Card*FillColor* brushes, the built-in text styles, and every
+  stock control's default style — live in that dictionary, not in
+  the framework's. Without the merge, every {ThemeResource} lookup
+  of those keys fails when the window loads. Field proof, Dec 11,
+  2026 (log DayLink-2026-12-11-131425.log): MainWindow's constructor
+  died with XamlParseException, "Cannot find a Resource with the
+  Name/Key TextFillColorSecondaryBrush" — every reference in the
+  shell already used the correct {ThemeResource} form; the
+  dictionary the keys live in was simply never merged. The first
+  shell build shipped without the merge under this section's
+  minimalism; the merge is the standard template shape and stays.
 
   Theme (Brock, Dec 11, 2026): PIN DARK ALWAYS. RequestedTheme="Dark"
   makes the whole app — window, dialogs, every stock control — render
@@ -20,6 +34,13 @@
     RequestedTheme="Dark">
     <Application.Resources>
         <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- The WinUI controls library's theme resources
+                     (theme brushes, built-in text styles, stock
+                     control styles). Required — see the header
+                     comment for the field failure that proved it. -->
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+            </ResourceDictionary.MergedDictionaries>
 
             <!-- Brand brushes (FLUENT-EVALUATION.md section 2): named,
                  app-scoped, applied explicitly to named controls; the

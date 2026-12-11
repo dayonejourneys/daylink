@@ -126,6 +126,19 @@ reinstalling or uninstalling.
   `Segmented` look is wanted later, it arrives as a deliberate
   dependency decision, not a drive-by. Full record in BUILD-LOG
   (Round 1 fix 2).
+- **App.xaml minimalism (evaluation section 5):** the evaluation's
+  "no merged dictionaries" minimalism does not survive the field.
+  The WinUI controls library's theme resources (the `TextFillColor*`
+  and `Card*FillColor*` brushes, the built-in text styles, the stock
+  controls' default styles) live in `XamlControlsResources`, and
+  without merging it every `{ThemeResource}` lookup of those keys
+  fails at window load — the shell's first field run died in
+  `MainWindow`'s constructor on exactly that (Dec 11, 2026, log
+  `DayLink-2026-12-11-131425.log`), with every reference already in
+  the correct `{ThemeResource}` form. `App.xaml` now merges
+  `XamlControlsResources` in the standard template shape; the rest
+  of the minimalism (declarative resources only, no control
+  instances) stands. Full record in BUILD-LOG (Round 1 fix 3).
 
 ## Deferred from the evaluation's Round 1 scope, with reasons
 
