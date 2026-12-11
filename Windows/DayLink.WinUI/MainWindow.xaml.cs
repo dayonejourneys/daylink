@@ -114,6 +114,13 @@ public sealed partial class MainWindow : Window
     private string _updateUrl = "https://daylink.brockbrown.org/buy/";
     private string? _updateMessage;
     private string? _lastStatsLine;
+    // The S4 headline styles, resolved once in the constructor
+    // (ResolveHeadlineStyles): a resource lookup on the RefreshUi
+    // path must never be able to take the window down — a style
+    // that fails to resolve leaves the headline in its current
+    // style, with a WARNING in the session log.
+    private Style? _headlineBodyStyle;
+    private Style? _headlineSubtitleStyle;
     private readonly List<(string Stamp, string Line)> _consoleRows = new();
 
     private const string Edition = "Preview";
@@ -143,6 +150,8 @@ public sealed partial class MainWindow : Window
         SizeChanged += OnSizeChanged;
         Closed += OnWindowClosed;
         CrashLog.WriteInfo("MainWindow created; Mica backdrop requested; theme pinned Dark (App.xaml RequestedTheme).");
+
+        ResolveHeadlineStyles();
 
         _uiReady = true;
         WireEngine();
@@ -225,6 +234,28 @@ public sealed partial class MainWindow : Window
             $"Last stats: shown {stats.ShownFps:F0} fps · round trip {stats.RttMedianMs:F0} ms · decode {stats.DecodeMs:F1} ms · queue {stats.Queue} · drop {stats.Drop}");
     }
 
+    /// <summary>
+    /// Resolve the two S4 headline styles once, here in the
+    /// constructor, instead of looking them up on every RefreshUi.
+    /// TryGetValue + an is-check: if a key is ever missing (a theme
+    /// change, a dictionary edit), the field stays null, RefreshUi
+    /// leaves the headline in whatever style it already has, and
+    /// the miss is a WARNING in the session log — never the
+    /// startup exception the raw indexer + cast could hide.
+    /// </summary>
+    private void ResolveHeadlineStyles()
+    {
+        var resources = Application.Current.Resources;
+        if (resources.TryGetValue("BodyTextBlockStyle", out var body) && body is Style bodyStyle)
+            _headlineBodyStyle = bodyStyle;
+        else
+            _sessionLog.Write("WARNING: BodyTextBlockStyle was not found in the application resources; long status headlines keep the headline's default style.");
+        if (resources.TryGetValue("SubtitleTextBlockStyle", out var subtitle) && subtitle is Style subtitleStyle)
+            _headlineSubtitleStyle = subtitleStyle;
+        else
+            _sessionLog.Write("WARNING: SubtitleTextBlockStyle was not found in the application resources; short status headlines keep the headline's default style.");
+    }
+
     // ------------------------------------------------------------------
     // RefreshUi — the re-derived rules (see the class comment)
     // ------------------------------------------------------------------
@@ -240,15 +271,28 @@ public sealed partial class MainWindow : Window
 
         string detail = _engine.Detail;
         HeadlineText.Text = detail;
-        HeadlineText.Style = (Style)Application.Current.Resources[
-            detail.Length > 60 || detail.Contains(". ") ? "BodyTextBlockStyle" : "SubtitleTextBlockStyle"];
+        // S4 (the Mac's test, verbatim): a long or multi-sentence
+        // detail reads at body size, a short one at subtitle size.
+        // The styles were resolved once in the constructor; a style
+        // that failed to resolve leaves the headline as it is.
+        var headlineStyle = detail.Length > 60 || detail.Contains(". ")
+            ? _headlineBodyStyle : _headlineSubtitleStyle;
+        if (headlineStyle is not null) HeadlineText.Style = headlineStyle;
 
         WarningBanner.IsOpen = _engine.BridgeWarning;
+        UpdateBannerRowVisibility();
 
-        bool hasSerial = _engine.Serial.Length > 0;
+        // The engine's Serial is null until the goggles are first
+        // seen (and Firmware is null until the Connect handshake):
+        // both are string? by declaration, and RefreshUi runs before
+        // either exists — the constructor's first call is the proof
+        // (field log DayLink-2026-12-11-154011.log, the NRE at the
+        // old line 248). Read them through ?? "" everywhere.
+        string serial = _engine.Serial ?? "";
+        bool hasSerial = serial.Length > 0;
         SerialLine.Visibility = hasSerial ? Visibility.Visible : Visibility.Collapsed;
         if (hasSerial)
-            SerialLine.Text = $"Goggles serial {_engine.Serial} · 1920×1080 · {SelectedFps()} fps · {_engine.BitrateMbit} Mbit/s";
+            SerialLine.Text = $"Goggles serial {serial} · 1920×1080 · {SelectedFps()} fps · {_engine.BitrateMbit} Mbit/s";
 
         bool busy = state is EngineState.EnablingAdb or EngineState.WaitingReplug
             or EngineState.StartingMods or EngineState.Connecting or EngineState.Rebooting;
@@ -316,8 +360,28 @@ public sealed partial class MainWindow : Window
         HeadlineText.Text = "This beta build has ended.";
         _updateUrl = "https://getdaylink.com";
         BetaBanner.IsOpen = true;
+        UpdateBannerRowVisibility();
         ConnectButton.IsEnabled = false;
         DispatcherQueue?.TryEnqueue(DispatcherQueuePriority.Low, UpdateMinimumSize);
+    }
+
+    /// <summary>
+    /// The banner row reserves space only while a banner is open —
+    /// the WinForms rule: a banner shows exactly while its
+    /// condition holds, and a hidden banner takes no room. The
+    /// row's StackPanel counts its spacing for the closed InfoBars
+    /// too, so at launch, with all three banners closed, the row
+    /// still measured 16 DIP and the minimum-height floor grew by
+    /// that much for nothing (field log
+    /// DayLink-2026-12-11-154011.log). Collapsing the row itself
+    /// whenever nothing is open makes the reservation exactly zero,
+    /// whatever the panel does inside; the per-InfoBar margins in
+    /// the XAML keep the open-state heights exact as well.
+    /// </summary>
+    private void UpdateBannerRowVisibility()
+    {
+        BannerRow.Visibility = WarningBanner.IsOpen || UpdateBanner.IsOpen || BetaBanner.IsOpen
+            ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>
@@ -729,8 +793,14 @@ public sealed partial class MainWindow : Window
     {
         var sb = new StringBuilder();
         sb.AppendLine($"DayLink for Windows {VersionText()} {Edition}");
-        sb.AppendLine(_engine.Firmware.Length > 0 || _engine.Serial.Length > 0
-            ? $"Goggles firmware: {(_engine.Firmware.Length > 0 ? _engine.Firmware : "not read yet")} · Serial: {(_engine.Serial.Length > 0 ? _engine.Serial : "not read yet")}"
+        // Firmware and Serial are both string? on the engine (null
+        // until the Connect handshake / the first detection), and
+        // Copy diagnostics is reachable before either exists — the
+        // same defect as the RefreshUi crash, on a quieter path.
+        string firmware = _engine.Firmware ?? "";
+        string gogglesSerial = _engine.Serial ?? "";
+        sb.AppendLine(firmware.Length > 0 || gogglesSerial.Length > 0
+            ? $"Goggles firmware: {(firmware.Length > 0 ? firmware : "not read yet")} · Serial: {(gogglesSerial.Length > 0 ? gogglesSerial : "not read yet")}"
             : "Goggles: not connected yet in this session");
         sb.AppendLine($"Settings: source {(_appMode ? $"App Window ({(_appName.Length > 0 ? _appName : "no window picked")})" : "Full Screen")}, {SelectedFps()} fps, {_engine.BitrateMbit} Mbit/s, display {_displayHz} Hz");
         sb.AppendLine(_lastStatsLine ?? "Stats: no stream yet in this session");
@@ -946,6 +1016,7 @@ public sealed partial class MainWindow : Window
             if (BetaExpired) return;
             UpdateBanner.Message = _updateMessage;
             UpdateBanner.IsOpen = true;
+            UpdateBannerRowVisibility();
             UpdateMinimumSize();
         }
         catch

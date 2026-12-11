@@ -121,17 +121,32 @@
              closed; RefreshUi and the update check open them. The
              window's minimum height grows by this row's height while
              any banner is open (the WinForms rule), so a banner never
-             squeezes the console below its floor. -->
-        <Grid x:Name="BannerRow" Grid.Row="1">
-            <StackPanel Spacing="8">
-                <muxc:InfoBar x:Name="WarningBanner" IsOpen="False" IsClosable="False" Severity="Warning"
+             squeezes the console below its floor.
+
+             The row itself starts Collapsed and is collapsed again
+             whenever no banner is open (UpdateBannerRowVisibility):
+             a hidden banner reserves NOTHING, the WinForms behavior.
+             As first built, the row stayed visible around a
+             StackPanel whose 8 DIP spacing was counted for the
+             closed InfoBars too — at launch, all three closed, the
+             row measured 16 DIP and the height floor grew by it
+             (field log DayLink-2026-12-11-154011.log). The gap
+             between open banners is now each InfoBar's own bottom
+             margin (a collapsed InfoBar contributes nothing, margin
+             included), and the panel's matching negative bottom
+             margin takes the last banner's margin back out, so an
+             open row is exactly its banners plus the gaps between
+             them. -->
+        <Grid x:Name="BannerRow" Grid.Row="1" Visibility="Collapsed">
+            <StackPanel Margin="0,0,0,-8">
+                <muxc:InfoBar x:Name="WarningBanner" IsOpen="False" IsClosable="False" Severity="Warning" Margin="0,0,0,8"
                               Message="The goggles-side streaming parts did not answer. The stream may still work — if the picture never appears, tap Stop, unplug the goggles for ten seconds, then Connect again." />
-                <muxc:InfoBar x:Name="UpdateBanner" IsOpen="False" IsClosable="False" Severity="Informational">
+                <muxc:InfoBar x:Name="UpdateBanner" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,8">
                     <muxc:InfoBar.ActionButton>
                         <HyperlinkButton Content="Get the update" Click="OnUpdateBannerAction" />
                     </muxc:InfoBar.ActionButton>
                 </muxc:InfoBar>
-                <muxc:InfoBar x:Name="BetaBanner" IsOpen="False" IsClosable="False" Severity="Error"
+                <muxc:InfoBar x:Name="BetaBanner" IsOpen="False" IsClosable="False" Severity="Error" Margin="0,0,0,8"
                               Message="The DayLink beta ended on January 1, 2027 — get the current version at getdaylink.com">
                     <muxc:InfoBar.ActionButton>
                         <HyperlinkButton Content="getdaylink.com" Click="OnUpdateBannerAction" />
