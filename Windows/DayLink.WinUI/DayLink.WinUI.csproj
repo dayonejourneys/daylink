@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    DayLink.WinUI — the WinUI 3 shell (FLUENT-EVALUATION.md, Dec 11, 2026).
+
+    Round 0 (this project as scaffolded): a pipeline spike only. One
+    window, the startup armor from the evaluation's section 5, and a
+    deliberate startup-failure trigger for the field gate. No engine
+    wiring yet; the engine library extraction is a later round. The
+    WinForms project beside this one stays buildable and remains the
+    shipping release line until Round 5 passes.
+
+    Pins (verified against NuGet, Dec 11, 2026):
+      Microsoft.WindowsAppSDK        2.7.2   (current serviced 2.7 line)
+      Microsoft.Windows.SDK.BuildTools 10.0.26100.1742
+      WindowsSdkPackageVersion       10.0.22621.38 (22621 contracts)
+
+    Packaging shape (evaluation section 5, firm): UNPACKAGED,
+    self-contained, folder publish through the existing NSIS flow.
+    Not MSIX, not single-file.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <WindowsSdkPackageVersion>10.0.22621.38</WindowsSdkPackageVersion>
+    <RootNamespace>DayLink.WinUI</RootNamespace>
+    <AssemblyName>DayLink</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\assets\DayLink.ico</ApplicationIcon>
+    <Platforms>x64;arm64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling>false</EnableMsixTooling>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <!-- Hand-written Program.Main (the armor lives there), so the XAML
+         compiler must not generate its own entry point. -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <Version>0.9.0</Version>
+    <InformationalVersion>0.9 WinUI Round 0 spike</InformationalVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.1742" />
+  </ItemGroup>
+
+</Project>

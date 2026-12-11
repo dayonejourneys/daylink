@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="DayLink.WinUI.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="DayLink">
+
+    <Grid>
+        <StackPanel
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Padding="32"
+            Spacing="8">
+            <TextBlock
+                HorizontalAlignment="Center"
+                FontSize="32"
+                FontWeight="SemiBold"
+                Text="DayLink" />
+            <TextBlock
+                MaxWidth="460"
+                HorizontalAlignment="Center"
+                Text="Round 0 pipeline spike — WinUI 3 / Fluent shell. This window proves the build pipeline only; no streaming engine is wired yet."
+                TextAlignment="Center"
+                TextWrapping="Wrap" />
+        </StackPanel>
+    </Grid>
+</Window>
