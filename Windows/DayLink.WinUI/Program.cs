@@ -32,7 +32,9 @@ public static class Program
     /// <summary>
     /// The one session log for the process — the ENGINE's SessionLog
     /// (DayLink.Engine), created in Main before Application.Start and
-    /// handed to the window, which passes it to the GogglesEngine.
+    /// handed to the window, which writes the engine's Log event
+    /// lines into it (GogglesEngine takes no constructor arguments
+    /// and never holds the log — the same arrangement as WinForms).
     /// Round 1 had a shell-local SessionLog class; it is deleted —
     /// its own header comment said to swap in the engine's at wiring
     /// time, and the engine's header ("DayLink for Windows 0.9

@@ -132,7 +132,7 @@ public sealed partial class MainWindow : Window
             CrashLog.Register(log);
         }
         _sessionLog = log;
-        _engine = new GogglesEngine(_sessionLog);
+        _engine = new GogglesEngine();
 
         InitializeComponent();
         Title = "DayLink";
@@ -183,7 +183,15 @@ public sealed partial class MainWindow : Window
             _sessionLog.Write(line);
             RunOnUi(() => AddLogRow(stamp, line));
         };
-        _engine.StateChanged += (state, _) => RunOnUi(() => OnEngineState(state));
+        _engine.StateChanged += () =>
+        {
+            // StateChanged is a bare Action (no payload): the state is
+            // read from the engine, captured here at event time so the
+            // transition bookkeeping in OnEngineState sees every step,
+            // exactly as the WinForms host reads _engine.State.
+            var state = _engine.State;
+            RunOnUi(() => OnEngineState(state));
+        };
         _engine.StatsUpdated += stats => RunOnUi(() => OnStats(stats));
     }
 
