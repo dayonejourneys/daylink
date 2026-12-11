@@ -12,7 +12,7 @@
 
     Pins (verified against NuGet, Dec 11, 2026):
       Microsoft.WindowsAppSDK        2.7.2   (current serviced 2.7 line)
-      Microsoft.Windows.SDK.BuildTools 10.0.26100.1742
+      Microsoft.Windows.SDK.BuildTools 10.0.26100.4654
       WindowsSdkPackageVersion       10.0.22621.38 (22621 contracts)
 
     Packaging shape (evaluation section 5, firm): UNPACKAGED,
@@ -46,7 +46,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
-    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.1742" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.4654" />
   </ItemGroup>
 
 </Project>
