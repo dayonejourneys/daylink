@@ -5,7 +5,7 @@ namespace DayLink.WinUI;
 
 public partial class App : Application
 {
-    /// <summary>Set by Program.Main from the spike failure trigger.</summary>
+    /// <summary>Set by Program.Main from the startup failure trigger.</summary>
     internal static bool BreakStartup;
 
     private Window? _window;
@@ -32,10 +32,11 @@ public partial class App : Application
         {
             if (BreakStartup)
             {
-                // Deliberate startup XAML failure (Round 0 gate). Throws
-                // XamlParseException; the catch below is the armor path
-                // under test.
-                SpikeFailureTrigger.Trigger();
+                // Deliberate startup XAML failure (the armor gate,
+                // re-run on every shell round). Throws
+                // XamlParseException; the catch below is the armor
+                // path under test.
+                StartupFailureTrigger.Trigger();
             }
 
             _window = new MainWindow();

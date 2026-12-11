@@ -2,10 +2,149 @@
 <!--
   Deliberately minimal (FLUENT-EVALUATION.md section 5): the less XAML
   there is to parse at startup, the smaller the fail-fast surface that
-  no managed handler can see. Resources land in later rounds.
+  no managed handler can see. What lives here: the pinned theme and
+  the app's named resource dictionary (brand brushes and the shell's
+  control styles) — declarative resources only, no control instances,
+  no merged dictionaries. Control templates are parsed lazily, when a
+  control first instantiates them, not at Application startup.
+
+  Theme (Brock, Dec 11, 2026): PIN DARK ALWAYS. RequestedTheme="Dark"
+  makes the whole app — window, dialogs, every stock control — render
+  dark regardless of the Windows theme. There is no theme setting,
+  in this round or planned: the app requests Dark everywhere.
 -->
 <Application
     x:Class="DayLink.WinUI.App"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    RequestedTheme="Dark">
+    <Application.Resources>
+        <ResourceDictionary>
+
+            <!-- Brand brushes (FLUENT-EVALUATION.md section 2): named,
+                 app-scoped, applied explicitly to named controls; the
+                 system accent is never overridden. Values are the
+                 website palette (SPEC section 2) — gold and blue are
+                 the only accent families, and the status pair is the
+                 site's functional green/red. The app is pinned dark,
+                 so each brush carries its dark-theme value only.
+                 Gold marks selection and progress, and nothing else:
+                 the PREVIEW badge fill, the selected tile's border
+                 and check badge, WARNING tags in the console. -->
+            <SolidColorBrush x:Key="BrandGoldBrush" Color="#E8A33D" />
+            <SolidColorBrush x:Key="BrandGoldDeepBrush" Color="#D18F24" />
+            <SolidColorBrush x:Key="BrandNavyBrush" Color="#00345C" />
+            <SolidColorBrush x:Key="BrandActionBrush" Color="#2C5FA3" />
+            <SolidColorBrush x:Key="BrandActionHoverBrush" Color="#356BAE" />
+            <SolidColorBrush x:Key="StatusGoodBrush" Color="#1E7D46" />
+            <SolidColorBrush x:Key="StatusBadBrush" Color="#B3382E" />
+            <!-- The console well is the same value in both themes,
+                 explicitly (SPEC section 5), so forced-colors mode can
+                 still override it. Text on it: body at the spec's 85%
+                 read over the well, time prefixes faint. -->
+            <SolidColorBrush x:Key="ConsoleWellBrush" Color="#0B1526" />
+            <SolidColorBrush x:Key="ConsoleTextBrush" Color="#D9DEE6" />
+            <SolidColorBrush x:Key="ConsoleTimeBrush" Color="#79828E" />
+
+            <!-- Card standard (parity S5): every section is a matching
+                 card — Fluent card fill and stroke over the Mica
+                 window, OverlayCornerRadius 8, title inside, 12 px
+                 internal padding as shipped. -->
+            <Style x:Key="CardBorderStyle" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="Padding" Value="12" />
+            </Style>
+
+            <!-- Connect: a flat brand-blue primary (FLUENT-EVALUATION
+                 section 2 — Fluent primaries are flat; the WinForms
+                 blue-to-navy gradient is dropped). The hover/pressed
+                 shades are the button's own theme resources, overridden
+                 per-instance in MainWindow.xaml: hover steps toward
+                 BrandActionHoverBrush, pressed is navy #00345C. -->
+            <Style x:Key="ConnectButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="{StaticResource BrandActionBrush}" />
+                <Setter Property="Foreground" Value="White" />
+                <Setter Property="Padding" Value="24,9" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="CornerRadius" Value="4" />
+            </Style>
+
+            <!-- Source tile: a RadioButton wearing a card template
+                 (FLUENT-EVALUATION section 2, P1). All layout, no
+                 paint: the template is a Border + content + a check
+                 badge, and the Checked state restyles the Border —
+                 2 px gold border, one Fluent fill step up, gold check
+                 badge shown. The padding steps 12 -> 11 in the Checked
+                 state so the thicker border does not move the content.
+                 The glow halo, whisper and sheen of the WinForms tiles
+                 are dropped flourishes (evaluation section 2); Mica +
+                 card layering supplies the depth they were faking. -->
+            <Style x:Key="SourceTileRadioButtonStyle" TargetType="RadioButton">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                <Setter Property="MinHeight" Value="64" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Grid x:Name="TileRoot">
+                                <Border x:Name="TileBorder"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="12">
+                                    <ContentPresenter
+                                        Content="{TemplateBinding Content}"
+                                        HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                        VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                </Border>
+                                <Border x:Name="CheckBadge"
+                                        Width="20" Height="20"
+                                        CornerRadius="10"
+                                        Background="{StaticResource BrandGoldBrush}"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Top"
+                                        Margin="0,8,8,0"
+                                        Visibility="Collapsed">
+                                    <FontIcon Glyph="&#xE73E;" FontSize="11" Foreground="{StaticResource BrandNavyBrush}" />
+                                </Border>
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver" />
+                                        <VisualState x:Name="Pressed" />
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="TileRoot.Opacity" Value="0.55" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                    <VisualStateGroup x:Name="CheckStates">
+                                        <VisualState x:Name="Checked">
+                                            <VisualState.Setters>
+                                                <Setter Target="TileBorder.BorderBrush" Value="{StaticResource BrandGoldBrush}" />
+                                                <Setter Target="TileBorder.BorderThickness" Value="2" />
+                                                <Setter Target="TileBorder.Padding" Value="11" />
+                                                <Setter Target="TileBorder.Background" Value="{ThemeResource CardBackgroundFillColorSecondaryBrush}" />
+                                                <Setter Target="CheckBadge.Visibility" Value="Visible" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Unchecked" />
+                                        <VisualState x:Name="Indeterminate" />
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+        </ResourceDictionary>
+    </Application.Resources>
 </Application>

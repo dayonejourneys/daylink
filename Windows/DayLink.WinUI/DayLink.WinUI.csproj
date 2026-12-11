@@ -3,12 +3,15 @@
   <!--
     DayLink.WinUI — the WinUI 3 shell (FLUENT-EVALUATION.md, Dec 11, 2026).
 
-    Round 0 (this project as scaffolded): a pipeline spike only. One
-    window, the startup armor from the evaluation's section 5, and a
-    deliberate startup-failure trigger for the field gate. No engine
-    wiring yet; the engine library extraction is a later round. The
-    WinForms project beside this one stays buildable and remains the
-    shipping release line until Round 5 passes.
+    Round 1 (current): the static Fluent shell — the full window as
+    XAML composition of stock controls and brushes, controls inert, no
+    engine wiring — on the skeleton Round 0 proved: the startup armor
+    from the evaluation's section 5, the deliberate startup-failure
+    trigger for the field gate, and the layout audit. The app is
+    pinned dark (Brock, Dec 11, 2026): App.xaml requests Dark
+    everywhere, window and dialogs, regardless of the Windows theme.
+    The WinForms project beside this one stays buildable and remains
+    the shipping release line until Round 5 passes.
 
     Pins (verified against NuGet, Dec 11, 2026):
       Microsoft.WindowsAppSDK        2.7.2   (current serviced 2.7 line)
@@ -42,12 +45,24 @@
          compiler must not generate its own entry point. -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <Version>0.9.0</Version>
-    <InformationalVersion>0.9 WinUI Round 0 spike</InformationalVersion>
+    <!-- The session log's header line reads this value (with the SDK's
+         +<commit hash> suffix appended at build time): "DayLink for
+         Windows 0.9 WinUI Round 1 shell+<hash>". -->
+    <InformationalVersion>0.9 WinUI Round 1 shell</InformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.4654" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The header logo, deployed beside the exe as
+         Assets\DayOneJourneysLogo.png and loaded from disk in
+         MainWindow (a file load, not a resource-index lookup — one
+         less dependency on the startup path). The asset itself is the
+         shipping app's logo, shared with the WinForms project. -->
+    <Content Include="..\assets\DayOneJourneysLogo.png" Link="Assets\DayOneJourneysLogo.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!--

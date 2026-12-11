@@ -5,7 +5,7 @@ namespace DayLink.WinUI;
 
 /// <summary>
 /// Troubleshooting log on disk — a self-contained port of the shipping
-/// app's Engine/SessionLog for the Round 0 spike (the spike references
+/// app's Engine/SessionLog for the WinUI shell (the shell references
 /// nothing from the engine yet; the production port will use the engine
 /// library's copy). Same on-disk behavior exactly: one file per session
 /// in %LOCALAPPDATA%\DayLink\Logs, AutoFlush so a crash loses nothing,

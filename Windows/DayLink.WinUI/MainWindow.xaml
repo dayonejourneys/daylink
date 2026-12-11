@@ -1,27 +1,426 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Round 1 static shell (FLUENT-EVALUATION.md sections 2 and 7): the
+  full DayLink window as XAML composition of stock controls and
+  brushes only — no code-drawn surfaces (the standing rule). Layout
+  order is the shipped order (SPEC section 4): header, status card,
+  source card, stats row, console card, footer. The root Grid carries
+  Padding 16 — even 16 on all four sides at every window size; what
+  flexes is the console row (the only * row), never the margins.
+
+  Controls are inert except window behaviors: the checks Expander
+  expands/collapses, the source tiles select, the FPS segment selects.
+  No engine, no settings writes — wiring is Round 2. The InfoBar row
+  from the evaluation's layout map lands with the banners in Round 2;
+  every banner is state-driven and no banner state exists yet.
+-->
 <Window
     x:Class="DayLink.WinUI.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     Title="DayLink">
 
-    <Grid>
-        <StackPanel
-            HorizontalAlignment="Center"
-            VerticalAlignment="Center"
-            Padding="32"
-            Spacing="8">
-            <TextBlock
-                HorizontalAlignment="Center"
-                FontSize="32"
-                FontWeight="SemiBold"
-                Text="DayLink" />
-            <TextBlock
-                MaxWidth="460"
-                HorizontalAlignment="Center"
-                Text="Round 0 pipeline spike — WinUI 3 / Fluent shell. This window proves the build pipeline only; no streaming engine is wired yet."
-                TextAlignment="Center"
-                TextWrapping="Wrap" />
-        </StackPanel>
+    <Window.Resources>
+        <!-- Console rows sit tight and never show selection or hover
+             fills (the ListView's state brushes are overridden on the
+             control itself, below); this style is the row geometry. -->
+        <Style x:Key="ConsoleItemStyle" TargetType="ListViewItem">
+            <Setter Property="Padding" Value="4,1" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+    </Window.Resources>
+
+    <Grid x:Name="RootGrid" Padding="16" RowSpacing="12" Loaded="RootGrid_Loaded">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header (S1): logo, DAYLINK wordmark, PREVIEW badge,
+             one-line subtitle; status pill and About at the right. -->
+        <Grid x:Name="HeaderPanel" Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Source is set in code-behind from the file deployed
+                 beside the exe (Assets\DayOneJourneysLogo.png); if it
+                 is ever missing the image collapses and a WARNING is
+                 logged — the wordmark still reads. -->
+            <Image x:Name="LogoImage" Grid.Column="0" Height="52" Stretch="Uniform" VerticalAlignment="Center" />
+
+            <StackPanel Grid.Column="1" Margin="12,2,12,0" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBlock Text="DAYLINK" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <!-- Navy on gold: white on #E8A33D is ~2:1, the one
+                         unreadable pairing the polish round convicted. -->
+                    <Border Background="{StaticResource BrandGoldBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                        <TextBlock Text="PREVIEW" FontSize="11" FontWeight="Bold" CharacterSpacing="40" Foreground="{StaticResource BrandNavyBrush}" />
+                    </Border>
+                </StackPanel>
+                <TextBlock Text="DayOneJourneys · PC screen to DJI Goggles 3"
+                           Style="{ThemeResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+
+            <!-- The status pill (S1/S2): pure layout — capsule Border,
+                 Ellipse dot, word. This shell presents the Ready state:
+                 the startup checks below all pass. The engine-state
+                 word mapping (the S2 fix) lands with the wiring in
+                 Round 2. -->
+            <Border Grid.Column="2" VerticalAlignment="Center" Margin="0,0,8,0"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="16" Padding="12,6">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Ellipse Width="8" Height="8" Fill="{StaticResource StatusGoodBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="Ready" Style="{ThemeResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+                </StackPanel>
+            </Border>
+
+            <Button Grid.Column="3" VerticalAlignment="Center" Padding="8"
+                    ToolTipService.ToolTip="About DayLink">
+                <FontIcon Glyph="&#xE946;" FontSize="16" />
+            </Button>
+        </Grid>
+
+        <!-- Status card (S3/S4/S10): headline, then the checklist as an
+             Expander — collapsed it is the one-line Ready summary in
+             its header; expanded it shows the five startup check rows.
+             Expanded here so the rows are part of the Round 1 verdict. -->
+        <Border x:Name="StatusCard" Grid.Row="1" Style="{StaticResource CardBorderStyle}">
+            <Grid RowSpacing="10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Ellipse Grid.Column="0" Width="18" Height="18" Margin="0,0,12,0"
+                             Stroke="{StaticResource BrandActionBrush}" StrokeThickness="2"
+                             VerticalAlignment="Center" />
+                    <!-- S3 wording, word for word (the engine's Detail
+                         default). 51 characters, one headline — the S4
+                         rule gives it the strong/subtitle style. -->
+                    <TextBlock Grid.Column="1" VerticalAlignment="Center" TextWrapping="Wrap"
+                               Text="Goggles not connected. Plug in, power on, tap Connect."
+                               Style="{ThemeResource SubtitleTextBlockStyle}" />
+                    <Button Grid.Column="2" Content="Recheck" VerticalAlignment="Center" Margin="12,0,0,0" />
+                </Grid>
+
+                <Border Grid.Row="1" Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" />
+
+                <muxc:Expander x:Name="ChecksExpander" Grid.Row="2" IsExpanded="True"
+                               HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                    <muxc:Expander.Header>
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Border Width="20" Height="20" CornerRadius="10" Background="{StaticResource StatusGoodBrush}">
+                                <FontIcon Glyph="&#xE73E;" FontSize="11" Foreground="White" />
+                            </Border>
+                            <TextBlock Text="Ready — streaming tools installed, streaming core built in"
+                                       Style="{ThemeResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </muxc:Expander.Header>
+                    <!-- The five startup check rows, all in their pass
+                         state: the engine's SetupCheck three (toolya,
+                         adb, ffmpeg), the streaming core from the Ready
+                         line, and the main display rate — the five
+                         facts the startup check writes to the log. -->
+                    <StackPanel Spacing="6">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Width="18" Height="18" CornerRadius="9" Background="{StaticResource StatusGoodBrush}" VerticalAlignment="Center">
+                                <FontIcon Glyph="&#xE73E;" FontSize="10" Foreground="White" />
+                            </Border>
+                            <TextBlock Grid.Column="1" Text="toolya" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="Installed" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Width="18" Height="18" CornerRadius="9" Background="{StaticResource StatusGoodBrush}" VerticalAlignment="Center">
+                                <FontIcon Glyph="&#xE73E;" FontSize="10" Foreground="White" />
+                            </Border>
+                            <TextBlock Grid.Column="1" Text="adb" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="Installed" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Width="18" Height="18" CornerRadius="9" Background="{StaticResource StatusGoodBrush}" VerticalAlignment="Center">
+                                <FontIcon Glyph="&#xE73E;" FontSize="10" Foreground="White" />
+                            </Border>
+                            <TextBlock Grid.Column="1" Text="ffmpeg" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="Installed" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Width="18" Height="18" CornerRadius="9" Background="{StaticResource StatusGoodBrush}" VerticalAlignment="Center">
+                                <FontIcon Glyph="&#xE73E;" FontSize="10" Foreground="White" />
+                            </Border>
+                            <TextBlock Grid.Column="1" Text="Streaming core" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="Built in" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Width="18" Height="18" CornerRadius="9" Background="{StaticResource StatusGoodBrush}" VerticalAlignment="Center">
+                                <FontIcon Glyph="&#xE73E;" FontSize="10" Foreground="White" />
+                            </Border>
+                            <TextBlock Grid.Column="1" Text="Main display" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="60 Hz" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                        </Grid>
+                    </StackPanel>
+                </muxc:Expander>
+            </Grid>
+        </Border>
+
+        <!-- Source card (P1): "What to send", the two source tiles, and
+             the Connect row inside the same card, as shipped. The
+             detected-sim chips row is populated by the running-app
+             scan and lands with the wiring in Round 2. -->
+        <Border x:Name="SourceCard" Grid.Row="2" Style="{StaticResource CardBorderStyle}">
+            <StackPanel Spacing="10">
+                <TextBlock Text="What to send" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+
+                <!-- Two RadioButtons, one GroupName group — the
+                     evaluation's card template supplies the selected
+                     treatment (2 px gold border, fill step, gold check
+                     badge). Full Screen is selected, as at every launch
+                     of the shipping app. -->
+                <Grid x:Name="TilesGrid" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <RadioButton Grid.Column="0" GroupName="SourceTiles" IsChecked="True"
+                                 Style="{StaticResource SourceTileRadioButtonStyle}">
+                        <Grid VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <SymbolIcon Grid.Column="0" Symbol="FullScreen" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <StackPanel Grid.Column="1" Margin="10,0,0,0" Spacing="2">
+                                <TextBlock Text="Full Screen" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                                <TextBlock Text="Mirror the whole display" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </Grid>
+                    </RadioButton>
+                    <RadioButton Grid.Column="1" GroupName="SourceTiles"
+                                 Style="{StaticResource SourceTileRadioButtonStyle}">
+                        <Grid VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <SymbolIcon Grid.Column="0" Symbol="NewWindow" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <StackPanel Grid.Column="1" Margin="10,0,0,0" Spacing="2">
+                                <TextBlock Text="App Window" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                                <TextBlock Text="Send one app, like a sim" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </Grid>
+                    </RadioButton>
+                </Grid>
+
+                <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" />
+
+                <!-- Connect / Stop row: Connect flat brand blue, inert;
+                     Stop in its shipped disabled state for a
+                     disconnected app; frame rate at the right, the
+                     Mac arrangement. The frame-rate warning line (P8)
+                     is a wiring-round binding and is not shown here. -->
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="ConnectButton" Grid.Column="0" Content="▶  Connect" Style="{StaticResource ConnectButtonStyle}">
+                        <Button.Resources>
+                            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#356BAE" />
+                            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#00345C" />
+                            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="White" />
+                            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="White" />
+                        </Button.Resources>
+                    </Button>
+                    <Button Grid.Column="1" Content="■  Stop" IsEnabled="False" Margin="8,0,0,0" Padding="16,9" />
+                    <TextBlock Grid.Column="3" Text="Frame rate" Style="{ThemeResource BodyStrongTextBlockStyle}"
+                               VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <muxc:Segmented x:Name="FpsSegmented" Grid.Column="4" SelectedIndex="0" VerticalAlignment="Center">
+                        <muxc:SegmentedItem Content="60 fps" />
+                        <muxc:SegmentedItem Content="100 fps" />
+                        <muxc:SegmentedItem Content="120 fps" />
+                    </muxc:Segmented>
+                </Grid>
+
+                <TextBlock Text="Stop ends the stream only." Style="{ThemeResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </Border>
+
+        <!-- Stats row (S11): the five tiles in the Mac's order, values
+             at "—" until an honest value exists, as shipped. -->
+        <Grid x:Name="StatsRow" Grid.Row="3" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="12,10">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Shown" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+                    <TextBlock Text="—" Style="{ThemeResource SubtitleTextBlockStyle}" Typography.NumeralAlignment="Tabular" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="1" Style="{StaticResource CardBorderStyle}" Padding="12,10">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Unique" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+                    <TextBlock Text="—" Style="{ThemeResource SubtitleTextBlockStyle}" Typography.NumeralAlignment="Tabular" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}" Padding="12,10">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Round trip" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+                    <TextBlock Text="—" Style="{ThemeResource SubtitleTextBlockStyle}" Typography.NumeralAlignment="Tabular" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="3" Style="{StaticResource CardBorderStyle}" Padding="12,10">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Decode" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+                    <TextBlock Text="—" Style="{ThemeResource SubtitleTextBlockStyle}" Typography.NumeralAlignment="Tabular" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="4" Style="{StaticResource CardBorderStyle}" Padding="12,10">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Queue" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+                    <TextBlock Text="—" Style="{ThemeResource SubtitleTextBlockStyle}" Typography.NumeralAlignment="Tabular" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Console card (S12/S13, SPEC section 5): header row with the
+             line count as a letterspaced micro-label, Clear and Copy;
+             the well is a ListView in a Border on ConsoleWellBrush
+             #0B1526, rows as data-shaped items (time run faint, body
+             run primary); footer row inside the card. The lines below
+             are the app's standard startup lines, as static sample
+             content for the shell — Round 2 binds the real stream,
+             with the 400-line cap and per-line auto-scroll. -->
+        <Border x:Name="ConsoleCard" Grid.Row="4" Style="{StaticResource CardBorderStyle}">
+            <Grid RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Session log" Style="{ThemeResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="5 LINES" CharacterSpacing="80" VerticalAlignment="Center"
+                                   Style="{ThemeResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <Button Content="Clear" Padding="12,4" />
+                        <Button Padding="8,4" ToolTipService.ToolTip="Copy the log lines">
+                            <SymbolIcon Symbol="Copy" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <Border Grid.Row="1" Background="{StaticResource ConsoleWellBrush}" CornerRadius="8"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <ListView x:Name="ConsoleList" Background="Transparent" SelectionMode="None"
+                              IsItemClickEnabled="False" Padding="6"
+                              FontFamily="Consolas" FontSize="12"
+                              ItemContainerStyle="{StaticResource ConsoleItemStyle}"
+                              ScrollViewer.VerticalScrollBarVisibility="Auto">
+                        <ListView.Resources>
+                            <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="Transparent" />
+                            <SolidColorBrush x:Key="ListViewItemBackgroundPressed" Color="Transparent" />
+                            <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="Transparent" />
+                            <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="Transparent" />
+                            <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="Transparent" />
+                        </ListView.Resources>
+                        <ListViewItem>
+                            <TextBlock><Run Text="11:07:16  " Foreground="{StaticResource ConsoleTimeBrush}" /><Run Text="Startup check — this PC:" Foreground="{StaticResource ConsoleTextBrush}" /></TextBlock>
+                        </ListViewItem>
+                        <ListViewItem>
+                            <TextBlock><Run Text="11:07:16  " Foreground="{StaticResource ConsoleTimeBrush}" /><Run Text="  Streaming tools: toolya installed, adb installed, ffmpeg installed" Foreground="{StaticResource ConsoleTextBrush}" /></TextBlock>
+                        </ListViewItem>
+                        <ListViewItem>
+                            <TextBlock><Run Text="11:07:16  " Foreground="{StaticResource ConsoleTimeBrush}" /><Run Text="  Goggles in adb: not yet — normal before the first Connect" Foreground="{StaticResource ConsoleTextBrush}" /></TextBlock>
+                        </ListViewItem>
+                        <ListViewItem>
+                            <TextBlock><Run Text="11:07:16  " Foreground="{StaticResource ConsoleTimeBrush}" /><Run Text="  Main display: 60 Hz" Foreground="{StaticResource ConsoleTextBrush}" /></TextBlock>
+                        </ListViewItem>
+                        <ListViewItem>
+                            <TextBlock><Run Text="11:07:17  " Foreground="{StaticResource ConsoleTimeBrush}" /><Run Text="Update check skipped — Preview build." Foreground="{StaticResource ConsoleTextBrush}" /></TextBlock>
+                        </ListViewItem>
+                    </ListView>
+                </Border>
+
+                <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" VerticalAlignment="Center" TextWrapping="Wrap"
+                               Text="Saved as DayLink-2026-12-11-110716.log in %LOCALAPPDATA%\DayLink\Logs"
+                               Style="{ThemeResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <Button Content="Copy diagnostics" Padding="12,4" />
+                        <Button Content="Open log folder" Padding="12,4" Margin="8,0,0,0" />
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- Footer (S14): the shipped line, unchanged. -->
+        <TextBlock x:Name="FooterText" Grid.Row="5"
+                   Text="DayLink 0.9 Preview · A DayOneJourneys project · Weather grounds the flight. It does not have to ground you."
+                   Style="{ThemeResource CaptionTextBlockStyle}"
+                   Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
     </Grid>
 </Window>

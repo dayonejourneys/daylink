@@ -10,10 +10,10 @@ namespace DayLink.WinUI;
 /// this order:
 ///
 ///   1. The single-instance Mutex — the same pattern as the shipping
-///      WinForms app (field, Dec 4, 2026). The spike uses its own mutex
-///      name so it can be field-tested beside the shipping app; the
-///      production WinUI port restores the verbatim
-///      "DayLink.SingleInstance".
+///      WinForms app (field, Dec 4, 2026). The shell builds use their
+///      own mutex name so they can be field-tested beside the shipping
+///      app (and beside the Round 0 spike); the production WinUI port
+///      restores the verbatim "DayLink.SingleInstance" at Round 5.
 ///   2. The SessionLog is created and CrashLog registered BEFORE
 ///      Application.Start — strictly stronger than the WinForms order
 ///      (registration was the form constructor's first act). The log
@@ -31,7 +31,7 @@ public static class Program
     [STAThread]
     public static void Main(string[] args)
     {
-        using var singleInstance = new Mutex(true, "DayLink.WinUISpike.SingleInstance", out bool createdNew);
+        using var singleInstance = new Mutex(true, "DayLink.WinUIRound1.SingleInstance", out bool createdNew);
         if (!createdNew)
         {
             return;
@@ -57,10 +57,10 @@ public static class Program
             e.SetObserved();
         };
 
-        App.BreakStartup = SpikeFailureTrigger.IsArmed(args);
+        App.BreakStartup = StartupFailureTrigger.IsArmed(args);
         if (App.BreakStartup)
         {
-            log?.Write("WARNING: spike failure trigger is ARMED for this launch — a deliberate startup XAML failure follows in App.OnLaunched.");
+            log?.Write("WARNING: startup failure trigger is ARMED for this launch — a deliberate startup XAML failure follows in App.OnLaunched.");
         }
 
         ComWrappersSupport.InitializeComWrappers();
