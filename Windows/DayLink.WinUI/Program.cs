@@ -1,3 +1,4 @@
+using DayLink.Windows.Engine;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using WinRT;
@@ -28,10 +29,21 @@ namespace DayLink.WinUI;
 /// </summary>
 public static class Program
 {
+    /// <summary>
+    /// The one session log for the process — the ENGINE's SessionLog
+    /// (DayLink.Engine), created in Main before Application.Start and
+    /// handed to the window, which passes it to the GogglesEngine.
+    /// Round 1 had a shell-local SessionLog class; it is deleted —
+    /// its own header comment said to swap in the engine's at wiring
+    /// time, and the engine's header ("DayLink for Windows 0.9
+    /// Preview — session log") is the shipping app's.
+    /// </summary>
+    internal static SessionLog? SessionLog { get; private set; }
+
     [STAThread]
     public static void Main(string[] args)
     {
-        using var singleInstance = new Mutex(true, "DayLink.WinUIRound1.SingleInstance", out bool createdNew);
+        using var singleInstance = new Mutex(true, "DayLink.WinUIRound2.SingleInstance", out bool createdNew);
         if (!createdNew)
         {
             return;
@@ -41,6 +53,7 @@ public static class Program
         try
         {
             log = new SessionLog();
+            SessionLog = log;
             CrashLog.Register(log);
             log.Write("Startup: Program.Main — session log created and CrashLog registered before Application.Start.");
         }

@@ -1,11 +1,21 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net.Http;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
+using DayLink.Windows;
+using DayLink.Windows.Engine;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using WinRT.Interop;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.Graphics;
 using Windows.UI;
@@ -13,33 +23,53 @@ using Windows.UI;
 namespace DayLink.WinUI;
 
 /// <summary>
-/// Round 1 shell window (FLUENT-EVALUATION.md section 7): the full
-/// Fluent layout — Mica backdrop, stock caption buttons, header,
-/// status/checks card, source tiles, frame-rate radios, five stat
-/// tiles, console card, footer — with no engine wiring. Controls are
-/// inert except window behaviors: resize, the checks Expander, tile
-/// and frame-rate selection. The app is pinned dark in App.xaml
-/// (Brock, Dec 11, 2026), so the stock frame and every control render
-/// dark regardless of the Windows theme.
+/// Round 2: the Round 1 Fluent shell wired to the real engine
+/// (FLUENT-EVALUATION.md section 7). The engine is the DayLink.Engine
+/// class library — byte-identical copies of the WinForms project's
+/// Engine/*.cs + GaSecret.cs — and this window's behavior is a port
+/// of the WinForms MainForm, which is the SPEC: every rule below was
+/// re-derived from its source, not from the checklist's memory of it.
 ///
-/// Brock's Round 1 verdict (Dec 11, 2026, the shell screenshot beside
-/// a Chrome window): the overall look is approved, and the frame
-/// should move toward Chrome — a black title bar, softer rounder
-/// corners, a softer rounder font. ApplyChromeFrame below colors the
-/// STANDARD title bar (no content extension this round — that stays
-/// deferred, on record in README-Round1.md) and requests the roundest
-/// corner preference the OS hands a standard window; the font is
-/// declarative (App.xaml). Every step is guarded: a frame the OS
-/// refuses to restyle stays a standard frame, never a failed window.
+/// The RefreshUi rules, as re-derived (MainForm.RefreshUi and the
+/// state handler it hangs off):
 ///
-/// Carries the layout audit forward (the evaluation's section 3 keeps
-/// it, and the reason stands: Dec 5's field failure was "exists in
-/// code, never painted," and XAML produces the same failure shape).
-/// On load and on resize-settle it writes the window size, the four
-/// padding measurements against the 16 px invariant, and per-element
-/// bounds with clipped/overflow flags to the session log. The audit
-/// itself is fully guarded — it must never be able to hurt the window
-/// it measures.
+///   * sessionLive: set when the engine state becomes Connecting or
+///     Streaming, and at launch when the setup check finds a goggles
+///     serial; kept through Stop; cleared only on the
+///     Rebooting -&gt; Disconnected transition. (Round 2 keeps the
+///     flag and its transitions; its consumer — the About dialog's
+///     Disconnect &amp; Reboot enable — lands in Round 3.)
+///   * stream_start analytics fires on the transition INTO Streaming.
+///   * busy = EnablingAdb | WaitingReplug | StartingMods |
+///     Connecting | Rebooting.
+///   * Connect enabled = (Disconnected | Failed) AND (full screen OR
+///     a window pick exists). Stop enabled = Streaming OR busy.
+///   * Headline = the engine's Detail, verbatim; its style follows
+///     the S4 test (the Mac's): length &gt; 60 OR contains ". " →
+///     body style, else subtitle style.
+///   * The bridge-warning banner shows exactly while the engine's
+///     BridgeWarning is set.
+///   * The pill follows the S2 mapping (below) — the Mac's seven
+///     words for the engine's eight states.
+///   * The sleep hold (SetThreadExecutionState, system + display) is
+///     held only while Streaming and released in every other state,
+///     driven from RefreshUi.
+///   * The window's minimum height grows by the banner row's height
+///     while any banner is open (the WinForms minimum-size rule).
+///   * If the beta has expired, ApplyBetaEnded runs after the enable
+///     logic and overrides the headline and Connect.
+///
+/// Round 2 wiring fixes the evaluation prescribed (section 6): P7 —
+/// the frame-rate radios disable while Connecting or Streaming (the
+/// WinForms app never disables them); P8 — the frame-rate warning
+/// line (the Mac's frameRateWarning, verbatim) under the Connect
+/// row. Everything Round 1 established stays: pinned dark, Nunito,
+/// the Chrome frame, the armor, the layout audit, 16 px padding,
+/// checks collapsed at launch.
+///
+/// The app is pinned dark in App.xaml (Brock, Dec 11, 2026), so the
+/// stock frame and every control render dark regardless of the
+/// Windows theme.
 /// </summary>
 public sealed partial class MainWindow : Window
 {
@@ -54,17 +84,56 @@ public sealed partial class MainWindow : Window
     // height is that floor rounded up — Brock's standing rule is
     // that the window's minimum tracks its content — and the default
     // adds working room above it, the console well taking the extra.
+    // Round 2: the floor is a field, not a constant — an open banner
+    // raises it by the banner row's measured height (UpdateMinimumSize).
     private const double DesignWidth = 880;
     private const double DesignHeight = 944;
     private const double MinWidthDip = 560;
-    private const double MinHeightDip = 908;
+    private const double BaseMinHeightDip = 908;
+    private double _minHeightDip = BaseMinHeightDip;
 
     private bool _initialSizeApplied;
     private bool _clampingToMinimum;
     private DispatcherQueueTimer? _settleTimer;
 
+    // --- Engine wiring state (the MainForm port) ---
+    private readonly SessionLog _sessionLog;
+    private readonly GogglesEngine _engine;
+    private EngineState _state = EngineState.Disconnected;
+    private bool _sessionLive;
+    private bool _uiReady;
+    private bool _loadingSettings = true;
+    private bool _shutdownStarted;
+    private bool _appMode;
+    private string _appName = "";
+    private List<AppWindowInfo> _detectedApps = new();
+    private int _displayHz;
+    private string _analyticsId = "";
+    private readonly string _sessionId =
+        ((int)DateTimeOffset.UtcNow.ToUnixTimeSeconds()).ToString(CultureInfo.InvariantCulture);
+    private string _updateUrl = "https://daylink.brockbrown.org/buy/";
+    private string? _updateMessage;
+    private string? _lastStatsLine;
+    private readonly List<(string Stamp, string Line)> _consoleRows = new();
+
+    private const string Edition = "Preview";
+    private static readonly DateTime BetaEnd = new(2027, 1, 1);
+    private static bool BetaExpired => DateTime.Now >= BetaEnd;
+
     public MainWindow()
     {
+        var log = Program.SessionLog;
+        if (log is null)
+        {
+            // Program.Main creates the log before Application.Start;
+            // this is only reachable if that creation itself failed,
+            // in which case a fresh log here still beats none.
+            log = new SessionLog();
+            CrashLog.Register(log);
+        }
+        _sessionLog = log;
+        _engine = new GogglesEngine(_sessionLog);
+
         InitializeComponent();
         Title = "DayLink";
         SystemBackdrop = new MicaBackdrop();
@@ -72,8 +141,889 @@ public sealed partial class MainWindow : Window
         LoadLogo();
         LogFontDeployment();
         SizeChanged += OnSizeChanged;
+        Closed += OnWindowClosed;
         CrashLog.WriteInfo("MainWindow created; Mica backdrop requested; theme pinned Dark (App.xaml RequestedTheme).");
+
+        _uiReady = true;
+        WireEngine();
+
+        // The constructor sequence, in the WinForms order: present
+        // the disconnected state, note the beta if it has ended, then
+        // settings, analytics, display rate, the startup checks and
+        // the update check.
+        RefreshUi();
+        if (BetaExpired)
+            FormLog("This beta build ended on January 1, 2027. Get the current version at https://getdaylink.com");
+        LoadSettings();
+        EnsureAnalyticsId();
+        GaEvent("app_launch");
+        InitDisplayRate();
+        RefreshUi();
+        _ = RefreshSetupAsync();
+        _ = CheckForUpdateAsync();
+        SavedAsText.Text = $"Saved as {Path.GetFileName(_sessionLog.FilePath)} in {_sessionLog.FolderPath}";
     }
+
+    // ------------------------------------------------------------------
+    // Engine events
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// The engine's three events, with the WinForms invariants kept:
+    /// a log line's timestamp is captured at event time, the FILE is
+    /// written first, and only then is the console row posted — even
+    /// a UI crash keeps the log. Engine events arrive on engine
+    /// threads; everything visual marshals to the UI thread.
+    /// </summary>
+    private void WireEngine()
+    {
+        _engine.Log += line =>
+        {
+            var stamp = DateTime.Now;
+            _sessionLog.Write(line);
+            RunOnUi(() => AddLogRow(stamp, line));
+        };
+        _engine.StateChanged += (state, _) => RunOnUi(() => OnEngineState(state));
+        _engine.StatsUpdated += stats => RunOnUi(() => OnStats(stats));
+    }
+
+    private void RunOnUi(Action action)
+    {
+        var dq = DispatcherQueue;
+        if (dq is null || dq.HasThreadAccess) action();
+        else if (!dq.TryEnqueue(() => action()))
+            _sessionLog.Write("WARNING: a UI update was dropped — the UI queue is unavailable.");
+    }
+
+    private void OnEngineState(EngineState state)
+    {
+        var prevState = _state;
+        _state = state;
+        if (state is EngineState.Connecting or EngineState.Streaming) _sessionLive = true;
+        if (prevState == EngineState.Rebooting && state == EngineState.Disconnected) _sessionLive = false;
+        if (state == EngineState.Streaming && prevState != EngineState.Streaming) GaEvent("stream_start");
+        RefreshUi();
+    }
+
+    private void OnStats(StreamStats stats)
+    {
+        StatShownValue.Text = FormattableString.Invariant($"{stats.ShownFps:F0} fps");
+        StatUniqueValue.Text = stats.UniqueFps is double unique
+            ? FormattableString.Invariant($"{unique:F0} fps") : "—";
+        StatRttValue.Text = FormattableString.Invariant($"{stats.RttMedianMs:F0} ms");
+        StatDecodeValue.Text = FormattableString.Invariant($"{stats.DecodeMs:F1} ms");
+        StatQueueValue.Text = FormattableString.Invariant($"{stats.Queue} · drop {stats.Drop}");
+        _lastStatsLine = FormattableString.Invariant(
+            $"Last stats: shown {stats.ShownFps:F0} fps · round trip {stats.RttMedianMs:F0} ms · decode {stats.DecodeMs:F1} ms · queue {stats.Queue} · drop {stats.Drop}");
+    }
+
+    // ------------------------------------------------------------------
+    // RefreshUi — the re-derived rules (see the class comment)
+    // ------------------------------------------------------------------
+
+    private void RefreshUi()
+    {
+        if (!_uiReady) return;
+        var state = _state;
+        string pick = _appMode ? _appName : "";
+
+        PillText.Text = PillWord(state);
+        PillDot.Fill = PillBrush(state);
+
+        string detail = _engine.Detail;
+        HeadlineText.Text = detail;
+        HeadlineText.Style = (Style)Application.Current.Resources[
+            detail.Length > 60 || detail.Contains(". ") ? "BodyTextBlockStyle" : "SubtitleTextBlockStyle"];
+
+        WarningBanner.IsOpen = _engine.BridgeWarning;
+
+        bool hasSerial = _engine.Serial.Length > 0;
+        SerialLine.Visibility = hasSerial ? Visibility.Visible : Visibility.Collapsed;
+        if (hasSerial)
+            SerialLine.Text = $"Goggles serial {_engine.Serial} · 1920×1080 · {SelectedFps()} fps · {_engine.BitrateMbit} Mbit/s";
+
+        bool busy = state is EngineState.EnablingAdb or EngineState.WaitingReplug
+            or EngineState.StartingMods or EngineState.Connecting or EngineState.Rebooting;
+        ConnectButton.IsEnabled = (state is EngineState.Disconnected or EngineState.Failed)
+            && (!_appMode || pick.Length > 0);
+        StopButton.IsEnabled = state == EngineState.Streaming || busy;
+
+        // P7 (the evaluation's wiring fix): the frame-rate choice is
+        // read at Connect and must not move mid-flight.
+        bool fpsEnabled = state is not (EngineState.Connecting or EngineState.Streaming);
+        Fps60Radio.IsEnabled = Fps100Radio.IsEnabled = Fps120Radio.IsEnabled = fpsEnabled;
+
+        UpdateSimHint();
+
+        string? warning = FrameRateWarning();
+        FrameRateWarningText.Text = warning ?? "";
+        FrameRateWarningText.Visibility = warning is null ? Visibility.Collapsed : Visibility.Visible;
+
+        // The banner row's height is only true after a layout pass;
+        // recompute the minimum at low priority, and again in the
+        // resize-settle audit.
+        DispatcherQueue?.TryEnqueue(DispatcherQueuePriority.Low, UpdateMinimumSize);
+        UpdateAwakeHold();
+
+        if (BetaExpired) ApplyBetaEnded();
+    }
+
+    /// <summary>
+    /// The S2 fix: the Mac's seven pill words (LinkStatus in
+    /// GogglesLinkApp.swift) mapped from the engine's eight states.
+    /// The Mac sets .connecting at "Checking whether the goggles are
+    /// in adb mode" and keeps it through the mods phase ("Found your
+    /// goggles — continuing setup"), flips to .needReplug only for
+    /// the wait-for-the-goggles step, and sets .starting when the
+    /// stream itself launches — hence EnablingAdb and StartingMods
+    /// both read "Connecting", and the engine's Connecting (bridge +
+    /// stream start) reads "Starting stream". Dot colors are the
+    /// Mac's: good green streaming, gold for every in-progress state,
+    /// bad red for the error, faint when idle — the same scheme the
+    /// WinForms pill used.
+    /// </summary>
+    private static string PillWord(EngineState state) => state switch
+    {
+        EngineState.Disconnected => "Disconnected",
+        EngineState.EnablingAdb => "Connecting",
+        EngineState.WaitingReplug => "Replug USB",
+        EngineState.StartingMods => "Connecting",
+        EngineState.Connecting => "Starting stream",
+        EngineState.Streaming => "Streaming",
+        EngineState.Rebooting => "Rebooting",
+        EngineState.Failed => "Needs attention",
+        _ => "…",
+    };
+
+    private Brush PillBrush(EngineState state) => (Brush)Application.Current.Resources[state switch
+    {
+        EngineState.Streaming => "StatusGoodBrush",
+        EngineState.Failed => "StatusBadBrush",
+        EngineState.Disconnected => "TextFaintBrush",
+        _ => "BrandGoldBrush",
+    }];
+
+    private void ApplyBetaEnded()
+    {
+        HeadlineText.Text = "This beta build has ended.";
+        _updateUrl = "https://getdaylink.com";
+        BetaBanner.IsOpen = true;
+        ConnectButton.IsEnabled = false;
+        DispatcherQueue?.TryEnqueue(DispatcherQueuePriority.Low, UpdateMinimumSize);
+    }
+
+    /// <summary>
+    /// The banner-aware minimum (the WinForms rule: the minimum size
+    /// is recomputed when banner visibility changes). Measured, not
+    /// estimated — the InfoBars' real height at the current width.
+    /// If the window is sitting at the old floor when a banner opens,
+    /// it grows to the new floor, as the WinForms form did.
+    /// </summary>
+    private void UpdateMinimumSize()
+    {
+        try
+        {
+            _minHeightDip = BaseMinHeightDip + BannerRow.ActualHeight;
+            if (_initialSizeApplied && !_clampingToMinimum)
+            {
+                double scale = RootGrid.XamlRoot?.RasterizationScale ?? 1.0;
+                int minHeight = (int)Math.Round(_minHeightDip * scale);
+                if (AppWindow.Size.Height < minHeight)
+                {
+                    _clampingToMinimum = true;
+                    try { AppWindow.Resize(new SizeInt32(AppWindow.Size.Width, minHeight)); }
+                    finally { _clampingToMinimum = false; }
+                }
+            }
+        }
+        catch { /* a stale floor is a smaller window, not a crash */ }
+    }
+
+    // The awake hold: while the goggles are the display, the PC must
+    // not sleep or blank its own screen mid-stream. Ported from the
+    // WinForms UpdateAwakeHold, driven from RefreshUi.
+    private const uint EsContinuous = 0x80000000;
+    private const uint EsSystemRequired = 0x00000001;
+    private const uint EsDisplayRequired = 0x00000002;
+
+    [DllImport("kernel32.dll")]
+    private static extern uint SetThreadExecutionState(uint esFlags);
+
+    private void UpdateAwakeHold()
+    {
+        try
+        {
+            if (_state == EngineState.Streaming)
+                SetThreadExecutionState(EsContinuous | EsSystemRequired | EsDisplayRequired);
+            else
+                SetThreadExecutionState(EsContinuous);
+        }
+        catch { /* best-effort: a failed hold changes nothing else */ }
+    }
+
+    // ------------------------------------------------------------------
+    // Startup checks (the WinForms RefreshSetupAsync port)
+    // ------------------------------------------------------------------
+
+    private enum CheckVisual { Pass, Warn, Fail, Neutral }
+
+    private async Task RefreshSetupAsync()
+    {
+        SetReadyCheck(CheckVisual.Neutral, "Checking this PC…");
+        var check = await _engine.CheckSetupAsync();
+
+        // The four startup-check lines go to the session FILE only
+        // (the WinForms rule: the console receives engine Log lines
+        // and form-originated lines; these are neither).
+        _sessionLog.Write("Startup check — this PC:");
+        _sessionLog.Write($"  tools: toolya {(check.Toolya ? "found" : "MISSING")}, adb {(check.Adb ? "found" : "MISSING")}, ffmpeg {(check.Ffmpeg ? "found" : "MISSING")}");
+        _sessionLog.Write(check.GogglesSerial is { Length: > 0 } s
+            ? $"  goggles: serial {s}"
+            : "  goggles: not seen over adb (normal until the first Connect sets them up)");
+        _sessionLog.Write($"  display: {(_displayHz > 0 ? $"{_displayHz} Hz main display" : "refresh rate not read")}");
+        if (check.GogglesSerial is { Length: > 0 }) _sessionLive = true;
+
+        RunOnUi(() => ApplySetupResults(check));
+    }
+
+    private void ApplySetupResults(GogglesEngine.SetupCheck check)
+    {
+        SetCheckRow(CheckToolyaBadge, CheckToolyaGlyph, CheckToolyaValue,
+            check.Toolya ? CheckVisual.Pass : CheckVisual.Fail,
+            check.Toolya ? "Installed" : "Missing — reinstall DayLink");
+        SetCheckRow(CheckAdbBadge, CheckAdbGlyph, CheckAdbValue,
+            check.Adb ? CheckVisual.Pass : CheckVisual.Fail,
+            check.Adb ? "Installed" : "Missing — reinstall DayLink");
+        SetCheckRow(CheckFfmpegBadge, CheckFfmpegGlyph, CheckFfmpegValue,
+            check.Ffmpeg ? CheckVisual.Pass : CheckVisual.Fail,
+            check.Ffmpeg ? "Installed" : "Missing — reinstall DayLink");
+        // The streaming core is built into the app: the WinForms
+        // check tests the running exe's own presence on disk, and
+        // here the window running at all is the same proof.
+        SetCheckRow(CheckCoreBadge, CheckCoreGlyph, CheckCoreValue,
+            CheckVisual.Pass, "Built into the app");
+        SetDisplayRow();
+
+        if (check.Toolya && check.Adb && check.Ffmpeg)
+        {
+            SetReadyCheck(CheckVisual.Pass, "Ready — streaming tools installed, streaming core built in");
+        }
+        else
+        {
+            var missing = new List<string>();
+            if (!check.Toolya) missing.Add("toolya");
+            if (!check.Adb) missing.Add("adb");
+            if (!check.Ffmpeg) missing.Add("ffmpeg");
+            SetReadyCheck(CheckVisual.Warn,
+                $"Not ready — streaming tools missing ({string.Join(", ", missing)}). Run the installer again to put it right.");
+        }
+        RefreshUi();
+    }
+
+    private void SetReadyCheck(CheckVisual visual, string text)
+    {
+        CheckReadyValue.Text = text;
+        var white = new SolidColorBrush(Colors.White);
+        switch (visual)
+        {
+            case CheckVisual.Pass:
+                CheckReadyBadgeCircle.Background = (Brush)Application.Current.Resources["StatusGoodBrush"];
+                CheckReadyBadge.Text = "✓";
+                CheckReadyBadge.Foreground = white;
+                CheckReadyValue.Foreground = (Brush)Application.Current.Resources["StatusGoodBrush"];
+                break;
+            case CheckVisual.Warn:
+                CheckReadyBadgeCircle.Background = (Brush)Application.Current.Resources["BrandGoldBrush"];
+                CheckReadyBadge.Text = "⚠";
+                CheckReadyBadge.Foreground = (Brush)Application.Current.Resources["BrandNavyBrush"];
+                CheckReadyValue.Foreground = (Brush)Application.Current.Resources["BrandGoldBrush"];
+                break;
+            default:
+                CheckReadyBadgeCircle.Background = (Brush)Application.Current.Resources["TextFaintBrush"];
+                CheckReadyBadge.Text = "…";
+                CheckReadyBadge.Foreground = white;
+                CheckReadyValue.ClearValue(TextBlock.ForegroundProperty);
+                break;
+        }
+    }
+
+    private void SetCheckRow(Border badge, FontIcon glyph, TextBlock value, CheckVisual visual, string valueText)
+    {
+        value.Text = valueText;
+        var brush = (Brush)Application.Current.Resources[visual switch
+        {
+            CheckVisual.Pass => "StatusGoodBrush",
+            CheckVisual.Fail => "StatusBadBrush",
+            CheckVisual.Warn => "BrandGoldBrush",
+            _ => "TextFaintBrush",
+        }];
+        badge.Background = brush;
+        glyph.Glyph = visual switch
+        {
+            CheckVisual.Pass => "\uE73E",
+            CheckVisual.Fail => "\uE711",
+            CheckVisual.Warn => "\uE7BA",
+            _ => "\uE73E",
+        };
+        glyph.Foreground = visual == CheckVisual.Warn
+            ? (Brush)Application.Current.Resources["BrandNavyBrush"]
+            : new SolidColorBrush(Colors.White);
+        value.Foreground = brush;
+    }
+
+    private void SetDisplayRow()
+    {
+        if (_displayHz > 0)
+            SetCheckRow(CheckDisplayBadge, CheckDisplayGlyph, CheckDisplayValue, CheckVisual.Pass, $"{_displayHz} Hz");
+        else
+            SetCheckRow(CheckDisplayBadge, CheckDisplayGlyph, CheckDisplayValue, CheckVisual.Warn, "Not read");
+    }
+
+    private void OnRecheckClicked(object sender, RoutedEventArgs e) => _ = RefreshSetupAsync();
+
+    // ------------------------------------------------------------------
+    // Connect / Stop / source tiles / frame rate
+    // ------------------------------------------------------------------
+
+    private async void OnConnectClicked(object sender, RoutedEventArgs e)
+    {
+        if (BetaExpired) { ApplyBetaEnded(); return; }
+        await _engine.ConnectAsync(_appMode, SelectedAppName(), SelectedFps());
+    }
+
+    private async void OnStopClicked(object sender, RoutedEventArgs e) => await _engine.StopAsync();
+
+    private string SelectedAppName() => _appMode ? _appName : "";
+
+    private int SelectedFps() => Fps120Radio.IsChecked == true ? 120 : Fps100Radio.IsChecked == true ? 100 : 60;
+
+    private void OnFullScreenTileChecked(object sender, RoutedEventArgs e)
+    {
+        if (!_uiReady) return;
+        SetAppMode(false);
+    }
+
+    private void OnAppTileChecked(object sender, RoutedEventArgs e)
+    {
+        if (!_uiReady) return;
+        SetAppMode(true);
+    }
+
+    /// <summary>
+    /// The WinForms SetAppMode, with the Round 2 derivation for the
+    /// missing picker: in the WinForms app, choosing App Window opens
+    /// the picker (Round 3 here); until a pick is committed there is
+    /// no pick, the sim hint asks for a window, and RefreshUi's
+    /// enable rule keeps Connect disabled — the app-mode session
+    /// simply cannot start pickless, exactly as in the WinForms app
+    /// when its picker is cancelled with no prior pick. A pick saved
+    /// from an earlier session is restored by LoadSettings while its
+    /// window is open, and then App Window connects directly.
+    /// </summary>
+    private void SetAppMode(bool appMode)
+    {
+        if (appMode == _appMode) { UpdateAppTileSubtitle(); return; }
+        _appMode = appMode;
+        UpdateAppTileSubtitle();
+        if (appMode) RefreshDetectedApps();
+        SaveSettings();
+        UpdateSimHint();
+        RefreshUi();
+    }
+
+    private void UpdateAppTileSubtitle()
+        => AppTileSubtitle.Text = _appName.Length > 0 ? _appName : "Send one app, like a sim";
+
+    private void UpdateSimHint()
+    {
+        string hint = "";
+        if (_appMode && _appName.Length == 0)
+            hint = "Choose a window to send, then tap Connect.";
+        else if (_appMode && _appName.Length > 0 && _detectedApps.Count > 0
+                 && !_detectedApps.Any(a => a.Title == _appName))
+            hint = $"{_appName} isn't running right now — open it before you connect, or pick it from the running apps list.";
+        SimHintText.Text = hint;
+        SimHintText.Visibility = hint.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnFpsChecked(object sender, RoutedEventArgs e)
+    {
+        if (!_uiReady || _loadingSettings) return;
+        SaveSettings();
+        RefreshUi();
+    }
+
+    /// <summary>
+    /// P8: the Mac's frameRateWarning, verbatim (GogglesLinkApp.swift):
+    /// the 120 fps experiment note, else the display-ceiling note
+    /// when the pick outruns the main display, else nothing.
+    /// </summary>
+    private string? FrameRateWarning()
+    {
+        int fps = SelectedFps();
+        if (fps == 120)
+            return "120 fps is beyond the goggles' 100 Hz panel, so frames will drop. It stays here as an experiment.";
+        if (_displayHz > 0 && fps > _displayHz)
+            return $"Your main display runs at {_displayHz} Hz, so above {_displayHz} fps most frames are repeats of the same picture. The stream cannot get smoother than the display feeding it.";
+        return null;
+    }
+
+    // ------------------------------------------------------------------
+    // The running-app scan (the WinForms RefreshDetectedApps port).
+    // Round 2 needs it for the pick's survival and the sim hint; the
+    // chips and the picker it feeds are Round 3.
+    // ------------------------------------------------------------------
+
+    private sealed record AppWindowInfo(string Title, string ProcessName);
+
+    private void RefreshDetectedApps()
+    {
+        _detectedApps = GetOpenWindows();
+        if (_appName.Length > 0 && !_detectedApps.Any(a => a.Title == _appName)) _appName = "";
+        UpdateAppTileSubtitle();
+        UpdateSimHint();
+    }
+
+    private static List<AppWindowInfo> GetOpenWindows()
+    {
+        var apps = new List<AppWindowInfo>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in Process.GetProcesses())
+        {
+            try
+            {
+                if (p.MainWindowHandle == IntPtr.Zero) continue;
+                string title = p.MainWindowTitle?.Trim() ?? "";
+                if (title.Length == 0 || !seen.Add(title)) continue;
+                apps.Add(new AppWindowInfo(title, p.ProcessName));
+            }
+            catch { /* a process exiting mid-scan is not an error */ }
+        }
+        apps.Sort((a, b) => string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase));
+        return apps;
+    }
+
+    private static bool IsWindowOpen(string title) => GetOpenWindows().Any(a => a.Title == title);
+
+    // ------------------------------------------------------------------
+    // Console (the WinForms console port: FormLog, rows, Clear, Copy)
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// A window-originated log line: file first, then the console row
+    /// (the same invariant the engine Log handler keeps). Called only
+    /// from the UI thread.
+    /// </summary>
+    private void FormLog(string line)
+    {
+        _sessionLog.Write(line);
+        AddLogRow(DateTime.Now, line);
+    }
+
+    private void AddLogRow(DateTime stamp, string line)
+    {
+        string stampText = stamp.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        _consoleRows.Add((stampText, line));
+
+        var timeBrush = (Brush)Application.Current.Resources["ConsoleTimeBrush"];
+        var bodyBrush = (Brush)Application.Current.Resources["ConsoleTextBrush"];
+        var text = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        text.Inlines.Add(new Run { Text = stampText + "  ", Foreground = timeBrush });
+        string tag = line.StartsWith("WARNING:", StringComparison.Ordinal) ? "WARNING:"
+            : line.StartsWith("ERROR:", StringComparison.Ordinal) ? "ERROR:" : "";
+        bool isError = tag == "ERROR:";
+        if (tag.Length > 0)
+        {
+            text.Inlines.Add(new Run
+            {
+                Text = tag,
+                Foreground = (Brush)Application.Current.Resources[isError ? "StatusBadBrush" : "BrandGoldBrush"],
+            });
+            text.Inlines.Add(new Run { Text = line.Substring(tag.Length), Foreground = bodyBrush });
+        }
+        else
+        {
+            text.Inlines.Add(new Run { Text = line, Foreground = bodyBrush });
+        }
+
+        UIElement content = text;
+        if (isError)
+        {
+            // The WinForms ERROR tick: a 2 px bad-red bar at the row's
+            // left edge. A Border in a two-column grid — layout, not
+            // a drawn surface.
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var tick = new Border
+            {
+                Background = (Brush)Application.Current.Resources["StatusBadBrush"],
+                Margin = new Thickness(0, 0, 6, 0),
+            };
+            Grid.SetColumn(tick, 0);
+            Grid.SetColumn(text, 1);
+            grid.Children.Add(tick);
+            grid.Children.Add(text);
+            content = grid;
+        }
+
+        ConsoleList.Items.Add(new ListViewItem { Content = content });
+        while (ConsoleList.Items.Count > 400)
+        {
+            ConsoleList.Items.RemoveAt(0);
+            _consoleRows.RemoveAt(0);
+        }
+        ConsoleCountText.Text = $"{ConsoleList.Items.Count} LINES";
+        if (ConsoleList.Items.Count > 0)
+            ConsoleList.ScrollIntoView(ConsoleList.Items[^1]);
+    }
+
+    private void OnClearConsoleClicked(object sender, RoutedEventArgs e)
+    {
+        ConsoleList.Items.Clear();
+        _consoleRows.Clear();
+        ConsoleCountText.Text = "0 LINES";
+        FormLog("Console cleared — the session log file still holds the full session.");
+    }
+
+    private string ConsoleText()
+    {
+        var sb = new StringBuilder();
+        foreach (var (stamp, line) in _consoleRows) sb.AppendLine($"{stamp} {line}");
+        return sb.ToString();
+    }
+
+    private void OnCopyConsoleClicked(object sender, RoutedEventArgs e) => CopyTextToClipboard(ConsoleText());
+
+    private void OnCopyDiagnosticsClicked(object sender, RoutedEventArgs e) => CopyTextToClipboard(DiagnosticsText());
+
+    private void CopyTextToClipboard(string text)
+    {
+        try
+        {
+            var package = new DataPackage();
+            package.SetText(text);
+            Clipboard.SetContent(package);
+        }
+        catch (Exception ex)
+        {
+            FormLog($"WARNING: copy to clipboard failed ({ex.GetType().Name}).");
+        }
+    }
+
+    /// <summary>
+    /// Copy diagnostics, ported line for line — including the
+    /// "Session log: &lt;path&gt;" line, which stays by standing
+    /// decision (divergence 61 removed the path from the console's
+    /// ambient lines, never from diagnostics).
+    /// </summary>
+    private string DiagnosticsText()
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"DayLink for Windows {VersionText()} {Edition}");
+        sb.AppendLine(_engine.Firmware.Length > 0 || _engine.Serial.Length > 0
+            ? $"Goggles firmware: {(_engine.Firmware.Length > 0 ? _engine.Firmware : "not read yet")} · Serial: {(_engine.Serial.Length > 0 ? _engine.Serial : "not read yet")}"
+            : "Goggles: not connected yet in this session");
+        sb.AppendLine($"Settings: source {(_appMode ? $"App Window ({(_appName.Length > 0 ? _appName : "no window picked")})" : "Full Screen")}, {SelectedFps()} fps, {_engine.BitrateMbit} Mbit/s, display {_displayHz} Hz");
+        sb.AppendLine(_lastStatsLine ?? "Stats: no stream yet in this session");
+        sb.AppendLine(_updateMessage ?? "Update check: no newer version found in this session");
+        sb.AppendLine($"Session log: {_sessionLog.FilePath}");
+        return sb.ToString();
+    }
+
+    private void OnOpenLogFolderClicked(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", _sessionLog.FolderPath) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            FormLog($"WARNING: could not open the log folder ({ex.Message}). It is at {_sessionLog.FolderPath}");
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Settings, analytics, display rate, update check (MainForm ports)
+    // ------------------------------------------------------------------
+
+    private static string SettingsPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "DayLink", "settings.txt");
+
+    private void LoadSettings()
+    {
+        _loadingSettings = true;
+        try
+        {
+            if (!File.Exists(SettingsPath)) return;
+            int? fpsIdx = null;
+            bool? appMode = null;
+            string appName = "";
+            foreach (var line in File.ReadAllLines(SettingsPath))
+            {
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                string key = line.Substring(0, eq).Trim();
+                string value = line.Substring(eq + 1).Trim();
+                if (key == "fps" && int.TryParse(value, out int fi)) fpsIdx = fi;
+                else if (key == "appMode") appMode = value == "1";
+                else if (key == "appName") appName = value;
+            }
+            if (fpsIdx is 0 or 1 or 2)
+            {
+                if (fpsIdx == 0) Fps60Radio.IsChecked = true;
+                else if (fpsIdx == 1) Fps100Radio.IsChecked = true;
+                else Fps120Radio.IsChecked = true;
+            }
+            // A saved pick is a candidate only: it counts when its
+            // window is open right now (the WinForms rule).
+            if (appName.Length > 0 && IsWindowOpen(appName)) _appName = appName;
+            // P5 (the preserved divergence): the source mode is a
+            // setting on Windows and is restored across launches.
+            // Checking the tile fires SetAppMode, which re-derives
+            // the rest (scan, hint, RefreshUi).
+            if (appMode == true) AppTileRadio.IsChecked = true;
+        }
+        catch { /* a damaged settings file must never block startup */ }
+        finally
+        {
+            _loadingSettings = false;
+            UpdateAppTileSubtitle();
+        }
+    }
+
+    private void SaveSettings()
+    {
+        if (_loadingSettings) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+            int fpsIdx = Fps120Radio.IsChecked == true ? 2 : Fps100Radio.IsChecked == true ? 1 : 0;
+            var lines = new List<string> { $"fps={fpsIdx}", $"appMode={(_appMode ? 1 : 0)}" };
+            if (_appName.Length > 0) lines.Add($"appName={_appName}");
+            if (_analyticsId.Length > 0) lines.Add($"analyticsId={_analyticsId}");
+            File.WriteAllLines(SettingsPath, lines);
+        }
+        catch { /* settings are a convenience, never a blocker */ }
+    }
+
+    private void EnsureAnalyticsId()
+    {
+        try
+        {
+            if (File.Exists(SettingsPath))
+            {
+                foreach (var line in File.ReadAllLines(SettingsPath))
+                {
+                    if (line.StartsWith("analyticsId=", StringComparison.Ordinal))
+                    {
+                        _analyticsId = line.Substring("analyticsId=".Length).Trim();
+                        if (_analyticsId.Length > 0) return;
+                    }
+                }
+            }
+        }
+        catch { /* fall through and mint one */ }
+        _analyticsId = Guid.NewGuid().ToString("N");
+        SaveSettings();
+    }
+
+    /// <summary>
+    /// One anonymous analytics ping (app_launch, stream_start),
+    /// ported from the WinForms GaEvent: GA4 Measurement Protocol,
+    /// the per-install random ID (no tester identity — Brock,
+    /// Dec 9, 2026), fire-and-forget, every failure swallowed. Inert
+    /// while the API secret is the empty committed stub; release
+    /// builds fill GaSecret from the private file, never committed.
+    /// </summary>
+    private void GaEvent(string name)
+    {
+        try
+        {
+            string secret = GaSecret.Value;
+            if (secret.Length == 0 || _analyticsId.Length == 0) return;
+            string body = "{\"client_id\":\"" + _analyticsId + "\",\"events\":[{\"name\":\"" + name +
+                "\",\"params\":{\"platform\":\"windows\",\"version\":\"" + VersionText() +
+                "\",\"edition\":\"" + Edition + "\",\"session_id\":\"" + _sessionId +
+                "\",\"engagement_time_msec\":1}}]}";
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+                    using var content = new StringContent(body, Encoding.UTF8, "application/json");
+                    await http.PostAsync(
+                        $"https://www.google-analytics.com/mp/collect?measurement_id=G-WCRHWPP6Y3&api_secret={secret}",
+                        content);
+                }
+                catch { /* analytics never surfaces */ }
+            });
+        }
+        catch { /* analytics never surfaces */ }
+    }
+
+    private static string VersionText()
+        => Assembly.GetExecutingAssembly()
+               .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.9";
+
+    // The main display's refresh rate (the WinForms InitDisplayRate
+    // port): feeds the display check row and the P8 warning, and —
+    // only when no settings file exists yet — leaves the 60 fps
+    // default in place for a 60–99 Hz display (60 is already the
+    // default selection; the rule is recorded so the port is exact).
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+    private struct DEVMODE
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+        public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+        public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+        public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+        public short dmLogPixels;
+        public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+        public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Ansi)]
+    private static extern bool EnumDisplaySettings(string? deviceName, int modeNum, ref DEVMODE devMode);
+
+    private void InitDisplayRate()
+    {
+        try
+        {
+            var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf<DEVMODE>() };
+            if (EnumDisplaySettings(null, -1, ref dm) && dm.dmDisplayFrequency > 1)
+                _displayHz = dm.dmDisplayFrequency;
+        }
+        catch { _displayHz = 0; }
+        if (!File.Exists(SettingsPath) && _displayHz >= 60 && _displayHz < 100)
+            Fps60Radio.IsChecked = true;
+        SetDisplayRow();
+    }
+
+    private async Task CheckForUpdateAsync()
+    {
+        if (string.Equals(Edition, "Preview", StringComparison.OrdinalIgnoreCase))
+        {
+            FormLog("Update check skipped — Preview build.");
+            return;
+        }
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
+            string json = await http.GetStringAsync("https://daylink.brockbrown.org/version.json");
+            string latest = ExtractJsonString(json, "version") ?? "";
+            string url = ExtractJsonString(json, "url") ?? "";
+            if (latest.Length == 0)
+            {
+                FormLog("Update check: the update server answered without a version; will try again next launch.");
+                return;
+            }
+            if (!IsNewerVersion(latest, VersionText()))
+            {
+                FormLog($"Update check: DayLink is up to date (version {VersionText()}).");
+                return;
+            }
+            if (url.Length > 0)
+            {
+                if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+                    && IsAllowedUpdateHost(uri.Host))
+                    _updateUrl = url;
+                else
+                    FormLog($"Update check: the update server named an unexpected address ({url}); the update button keeps the known address.");
+            }
+            _updateMessage = $"DayLink {latest} is available — get the update";
+            FormLog(_updateMessage + ".");
+            if (BetaExpired) return;
+            UpdateBanner.Message = _updateMessage;
+            UpdateBanner.IsOpen = true;
+            UpdateMinimumSize();
+        }
+        catch
+        {
+            FormLog("Update check: could not reach the update server; will try again next launch.");
+        }
+    }
+
+    private void OnUpdateBannerAction(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(_updateUrl) { UseShellExecute = true });
+        }
+        catch { /* a browser that will not open is not worth a crash */ }
+    }
+
+    private static bool IsAllowedUpdateHost(string host)
+        => host.Equals("daylink.brockbrown.org", StringComparison.OrdinalIgnoreCase)
+           || host.Equals("getdaylink.com", StringComparison.OrdinalIgnoreCase)
+           || host.Equals("www.getdaylink.com", StringComparison.OrdinalIgnoreCase)
+           || host.Equals("payhip.com", StringComparison.OrdinalIgnoreCase)
+           || host.EndsWith(".payhip.com", StringComparison.OrdinalIgnoreCase);
+
+    private static string? ExtractJsonString(string json, string key)
+    {
+        string needle = $"\"{key}\"";
+        int i = json.IndexOf(needle, StringComparison.Ordinal);
+        if (i < 0) return null;
+        int colon = json.IndexOf(':', i + needle.Length);
+        if (colon < 0) return null;
+        int open = json.IndexOf('"', colon + 1);
+        if (open < 0) return null;
+        var sb = new StringBuilder();
+        for (int j = open + 1; j < json.Length; j++)
+        {
+            char c = json[j];
+            if (c == '\\' && j + 1 < json.Length) { sb.Append(json[j + 1]); j++; continue; }
+            if (c == '"') return sb.ToString();
+            sb.Append(c);
+        }
+        return null;
+    }
+
+    private static bool IsNewerVersion(string candidate, string current)
+    {
+        var a = candidate.Split('.');
+        var b = current.Split('.');
+        for (int i = 0; i < Math.Max(a.Length, b.Length); i++)
+        {
+            int ai = i < a.Length && int.TryParse(a[i], out int x) ? x : 0;
+            int bi = i < b.Length && int.TryParse(b[i], out int y) ? y : 0;
+            if (ai != bi) return ai > bi;
+        }
+        return false;
+    }
+
+    // ------------------------------------------------------------------
+    // About (placeholder until Round 3) and window close
+    // ------------------------------------------------------------------
+
+    private void OnAboutClicked(object sender, RoutedEventArgs e)
+        => _sessionLog.Write("About clicked — the About dialog lands in Round 3; nothing to show yet.");
+
+    /// <summary>
+    /// The minimal safe close (Round 2): the engine's ShutdownAsync —
+    /// cancels an in-flight Connect, kills the tool processes it
+    /// started (the ToolRunner job object is the force-quit
+    /// backstop), tears the session down and stops the adb server,
+    /// so closing the window never orphans engine processes. The
+    /// polished cancelable quit flow (defer the close, confirm
+    /// mid-stream) is Round 4; this is the floor it builds on.
+    /// ShutdownAsync never throws by contract; the guard keeps the
+    /// close itself unblockable regardless.
+    /// </summary>
+    private async void OnWindowClosed(object sender, WindowEventArgs args)
+    {
+        if (_shutdownStarted) return;
+        _shutdownStarted = true;
+        try { await _engine.ShutdownAsync(); }
+        catch { /* the close must not hang on the teardown */ }
+    }
+
+    // ------------------------------------------------------------------
+    // The Chrome frame, fonts, logo (Round 1, unchanged)
+    // ------------------------------------------------------------------
 
     // DWM window corner preference (dwmapi): attribute 33,
     // DWMWCP_ROUND = 2 — the roundest of the standard preferences
@@ -101,8 +1051,8 @@ public sealed partial class MainWindow : Window
     /// radius is the OS's own (~8 px on Windows 11): DWMWCP_ROUND
     /// requests the roundest preference a standard window is offered,
     /// but Chrome's larger radius comes from Chrome drawing its own
-    /// frame, which this round deliberately does not do. On Windows
-    /// 11 the default is already round, so the call is an explicit
+    /// frame, which this app deliberately does not do. On Windows 11
+    /// the default is already round, so the call is an explicit
     /// request of a state that mostly already holds — it is made and
     /// logged anyway, so the log says what was asked and answered.
     /// Fully guarded, in pieces: a refused color set or corner call
@@ -218,6 +1168,11 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    // ------------------------------------------------------------------
+    // Sizing and the layout audit (Round 1, carried; the audit gains
+    // the banner row, the live minimum, and the engine state line)
+    // ------------------------------------------------------------------
+
     private void RootGrid_Loaded(object sender, RoutedEventArgs e)
     {
         if (_initialSizeApplied) return;
@@ -253,7 +1208,7 @@ public sealed partial class MainWindow : Window
             {
                 double scale = RootGrid.XamlRoot?.RasterizationScale ?? 1.0;
                 int minWidth = (int)Math.Round(MinWidthDip * scale);
-                int minHeight = (int)Math.Round(MinHeightDip * scale);
+                int minHeight = (int)Math.Round(_minHeightDip * scale);
                 var size = AppWindow.Size;
                 int width = Math.Max(size.Width, minWidth);
                 int height = Math.Max(size.Height, minHeight);
@@ -289,6 +1244,7 @@ public sealed partial class MainWindow : Window
     {
         try
         {
+            UpdateMinimumSize();
             var root = RootGrid;
             double rootWidth = root.ActualWidth;
             double rootHeight = root.ActualHeight;
@@ -307,6 +1263,7 @@ public sealed partial class MainWindow : Window
             var elements = new (string Name, FrameworkElement Element)[]
             {
                 ("header", HeaderPanel),
+                ("bannerRow", BannerRow),
                 ("statusCard", StatusCard),
                 ("sourceCard", SourceCard),
                 ("statsRow", StatsRow),
@@ -333,12 +1290,19 @@ public sealed partial class MainWindow : Window
             // The console gets its own line (Dec 11, 2026): Brock's
             // first field screenshot showed the expanded checks
             // starving it to a strip, and the fix is a row minimum —
-            // this number is how the next field log settles whether
-            // the console actually holds its height at real sizes,
+            // this number is how a field log settles whether the
+            // console actually holds its height at real sizes,
             // instead of anyone judging a strip from a photo.
             CrashLog.WriteInfo(
                 $"  console: card {ConsoleCard.ActualHeight:F0} DIP high, well {ConsoleWell.ActualHeight:F0} DIP " +
-                $"(row floor 196; the well at ~98 shows the five startup lines whole).");
+                $"(row floor 196).");
+
+            // Round 2: the wiring state rides the audit, so a field
+            // log shows the engine state and the live minimum floor
+            // beside the layout it produced.
+            CrashLog.WriteInfo(
+                $"  engine: state {_state}, sessionLive {_sessionLive}, " +
+                $"minimum height floor {_minHeightDip:F0} DIP (base {BaseMinHeightDip:F0} + banner row {BannerRow.ActualHeight:F0}).");
         }
         catch (Exception ex)
         {

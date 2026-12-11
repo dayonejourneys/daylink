@@ -1,3 +1,5 @@
+using DayLink.Windows.Engine;
+
 namespace DayLink.WinUI;
 
 /// <summary>
@@ -17,6 +19,17 @@ internal static class CrashLog
 {
     private static readonly object Gate = new();
     private static SessionLog? _sessionLog;
+
+    /// <summary>
+    /// The Logs folder path, computed the same way the engine's
+    /// SessionLog computes its FolderPath — needed by the fallback
+    /// paths for the moments when no SessionLog exists to ask. (The
+    /// Round 1 shell-local SessionLog carried this as a static; the
+    /// engine's class does not, so it lives here now.)
+    /// </summary>
+    internal static string LogsFolderPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "DayLink", "Logs");
 
     public static void Register(SessionLog log)
     {
@@ -71,7 +84,7 @@ internal static class CrashLog
         if (written) return;
         try
         {
-            string folder = SessionLog.LogsFolderPath;
+            string folder = LogsFolderPath;
             Directory.CreateDirectory(folder);
             File.AppendAllText(
                 Path.Combine(folder, "DayLink-crash.log"),

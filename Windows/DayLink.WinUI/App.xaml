@@ -79,7 +79,11 @@
                  so each brush carries its dark-theme value only.
                  Gold marks selection and progress, and nothing else:
                  the PREVIEW badge fill, the selected tile's border
-                 and check badge, WARNING tags in the console. -->
+                 and check badge, WARNING tags in the console, and —
+                 from Round 2 — the two guidance lines under the
+                 Connect row (the frame-rate warning and the sim
+                 hint), which carry the shipping palette's Warn tone
+                 (Palette.Warn IS gold, Controls.cs). -->
             <SolidColorBrush x:Key="BrandGoldBrush" Color="#E8A33D" />
             <SolidColorBrush x:Key="BrandGoldDeepBrush" Color="#D18F24" />
             <SolidColorBrush x:Key="BrandNavyBrush" Color="#00345C" />
@@ -87,6 +91,11 @@
             <SolidColorBrush x:Key="BrandActionHoverBrush" Color="#356BAE" />
             <SolidColorBrush x:Key="StatusGoodBrush" Color="#1E7D46" />
             <SolidColorBrush x:Key="StatusBadBrush" Color="#B3382E" />
+            <!-- The idle tone for the status pill's dot and neutral
+                 check badges: the shipping palette's TextFaint
+                 (Controls.cs), the color the WinForms pill uses in
+                 the Disconnected state. -->
+            <SolidColorBrush x:Key="TextFaintBrush" Color="#5F6368" />
             <!-- The console well is the same value in both themes,
                  explicitly (SPEC section 5), so forced-colors mode can
                  still override it. Text on it: body at the spec's 85%

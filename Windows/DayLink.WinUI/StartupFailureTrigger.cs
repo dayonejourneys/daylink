@@ -16,7 +16,7 @@ namespace DayLink.WinUI;
 /// Armed by either:
 ///   * command-line argument:  --break-startup
 ///   * marker file:            BREAK-STARTUP.txt beside the exe
-///     (in the install folder, %LOCALAPPDATA%\DayLink-WinUI-Round1)
+///     (in the install folder, %LOCALAPPDATA%\DayLink-WinUI-Round2)
 ///
 /// When armed, App.OnLaunched calls Trigger() before creating the main
 /// window: a XamlReader.Load of markup naming a type that does not

@@ -80,7 +80,7 @@ public partial class App : Application
             });
             panel.Children.Add(new TextBlock
             {
-                Text = "The details were written to the session log in " + SessionLog.LogsFolderPath +
+                Text = "The details were written to the session log in " + CrashLog.LogsFolderPath +
                        " — look for the newest DayLink-*.log file (or DayLink-crash.log) and send it over.",
                 TextWrapping = TextWrapping.Wrap,
             });
