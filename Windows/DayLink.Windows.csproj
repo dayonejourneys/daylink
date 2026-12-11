@@ -20,6 +20,24 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- The WinUI 3 spike is a sibling project with its own csproj;
+         keep its sources out of this project's default globbing. -->
+    <Compile Remove="DayLink.WinUI\**\*.cs" />
+    <None Remove="DayLink.WinUI\**\*" />
+    <Content Remove="DayLink.WinUI\**\*" />
+    <EmbeddedResource Remove="DayLink.WinUI\**\*" />
+    <!-- The engine class library (Round 2) is a sibling project too:
+         byte-identical copies of this project's Engine/*.cs and
+         GaSecret.cs under their own csproj. Without these exclusions
+         the default glob would compile them a second time into this
+         assembly and every engine type would be defined twice. -->
+    <Compile Remove="DayLink.Engine\**\*.cs" />
+    <None Remove="DayLink.Engine\**\*" />
+    <Content Remove="DayLink.Engine\**\*" />
+    <EmbeddedResource Remove="DayLink.Engine\**\*" />
+  </ItemGroup>
+
+  <ItemGroup>
     <EmbeddedResource Include="assets\DayOneJourneysLogo.png" />
     <Content Include="assets\DayOneJourneysLogo.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
