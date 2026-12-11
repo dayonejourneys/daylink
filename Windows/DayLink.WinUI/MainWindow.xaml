@@ -25,8 +25,7 @@
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     Title="DayLink">
 
-    <Grid x:Name="RootGrid" Padding="16" RowSpacing="12" Loaded="RootGrid_Loaded"
-          FontFamily="{StaticResource AppFontFamily}">
+    <Grid x:Name="RootGrid" Padding="16" RowSpacing="12" Loaded="RootGrid_Loaded">
         <Grid.Resources>
             <!-- Console rows sit tight and never show selection or
                  hover fills (the ListView's state brushes are

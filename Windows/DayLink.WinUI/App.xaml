@@ -61,8 +61,10 @@
                  stock control and text style reads its font from, so
                  overriding it here re-fonts the app; AppFontFamily is
                  the same value under an app key, applied explicitly
-                 where inheritance must be guaranteed (the root grid,
-                 the console). FontIcon/SymbolIcon glyphs read
+                 where inheritance must be guaranteed (the console
+                 ListView — panels carry no FontFamily member, so the
+                 root grid cannot take it: WMC0011, CI run
+                 48861990579). FontIcon/SymbolIcon glyphs read
                  SymbolThemeFontFamily, a different key, and are
                  untouched. -->
             <FontFamily x:Key="ContentControlThemeFontFamily">ms-appx:///Assets/Fonts/Nunito-Regular.ttf#Nunito, ms-appx:///Assets/Fonts/Nunito-SemiBold.ttf#Nunito, ms-appx:///Assets/Fonts/Nunito-Bold.ttf#Nunito, Segoe UI</FontFamily>
