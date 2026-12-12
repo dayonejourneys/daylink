@@ -85,6 +85,24 @@ namespace DayLink.WinUI;
 /// P5 divergence at Brock's word: Full Screen is the source at
 /// every launch, as on the Mac — the saved mode is no longer
 /// restored (a saved app pick still is, as a candidate).
+///
+/// The goggles-connection setup (Brock's decision, Dec 12, 2026 —
+/// DRIVER-INSTALL-RESEARCH.md section 4.1): on a Windows machine
+/// where nothing has yet given DayLink permission to talk to the
+/// goggles, toolya's first step fails in exactly two shapes — the
+/// goggles answer nothing ("silent on every DUML pipe") or are
+/// invisible to it ("goggles not found (VID 0x2ca3…") — both seen
+/// in the Dec 12, 2026 field logs. The app layer watches the
+/// engine's log for those two lines; when a Connect then lands on
+/// Failed AND the goggles are verifiably plugged into this
+/// computer AND their pre-setup interface is not already served by
+/// WinUSB, it offers the one-time setup: a plain explanation
+/// (DriverSetup.cs carries the exact words), one Windows prompt,
+/// and the app relaunches ITSELF elevated with --driver-setup to
+/// do the work (DriverSetupMode.cs — there is no separate helper;
+/// Brock's call, Dec 12, 2026). The engine library is untouched —
+/// detection rides the state and log lines the app already
+/// receives.
 /// </summary>
 public sealed partial class MainWindow : Window
 {
@@ -122,6 +140,12 @@ public sealed partial class MainWindow : Window
     private bool _appMode;
     private string _appName = "";
     private bool _pickerOpen;
+    // The driver-shaped Connect failure, as seen in the engine's
+    // log this attempt (set on engine threads, consumed on the UI
+    // thread at the Failed transition): toolya found the goggles
+    // silent, or could not see them at all.
+    private volatile bool _toolyaUsbFailureSeen;
+    private bool _driverOfferOpen;
     private List<AppWindowInfo> _detectedApps = new();
     private int _displayHz;
     private string _analyticsId = "";
@@ -206,6 +230,17 @@ public sealed partial class MainWindow : Window
         {
             var stamp = DateTime.Now;
             _sessionLog.Write(line);
+            // The two driver-shaped toolya outcomes (Dec 12, 2026
+            // field logs): the goggles enumerated but answered
+            // nothing, or toolya could not see them at all. Both
+            // are what a missing WinUSB binding looks like from
+            // inside toolya — and both are told apart from a
+            // genuine not-plugged-in at the Failed transition,
+            // where the app checks this machine's USB for itself
+            // (MaybeOfferDriverSetup).
+            if (line.Contains("silent on every DUML pipe", StringComparison.OrdinalIgnoreCase)
+                || line.Contains("goggles not found (VID 0x2ca3", StringComparison.OrdinalIgnoreCase))
+                _toolyaUsbFailureSeen = true;
             RunOnUi(() => AddLogRow(stamp, line));
         };
         _engine.StateChanged += () =>
@@ -236,6 +271,11 @@ public sealed partial class MainWindow : Window
         if (prevState == EngineState.Rebooting && state == EngineState.Disconnected) _sessionLive = false;
         if (state == EngineState.Streaming && prevState != EngineState.Streaming) GaEvent("stream_start");
         RefreshUi();
+        if (state == EngineState.Failed && _toolyaUsbFailureSeen)
+        {
+            _toolyaUsbFailureSeen = false;
+            if (!BetaExpired) _ = MaybeOfferDriverSetupAsync();
+        }
     }
 
     private void OnStats(StreamStats stats)
@@ -576,10 +616,107 @@ public sealed partial class MainWindow : Window
     private async void OnConnectClicked(object sender, RoutedEventArgs e)
     {
         if (BetaExpired) { ApplyBetaEnded(); return; }
+        _toolyaUsbFailureSeen = false;
         await _engine.ConnectAsync(_appMode, SelectedAppName(), SelectedFps());
     }
 
     private async void OnStopClicked(object sender, RoutedEventArgs e) => await _engine.StopAsync();
+
+    /// <summary>
+    /// The one-time goggles-connection setup offer, reached only
+    /// from a driver-shaped Connect failure (see the class comment
+    /// and the log watch in WireEngine). Two read-only checks keep
+    /// the offer honest: the goggles must be plugged into THIS
+    /// computer (otherwise the failure is a cable or power problem
+    /// and the engine's own words stand), and their pre-setup
+    /// interface must not already be served by WinUSB (otherwise
+    /// the failure has another cause and the setup could not fix
+    /// it). The flow is the research's Evols pattern in-app:
+    /// detect, explain in plain words, one consented elevation,
+    /// then Connect again. If the setup run fails, the manual way —
+    /// the Zadig steps — is written to the console.
+    /// </summary>
+    private async Task MaybeOfferDriverSetupAsync()
+    {
+        if (_driverOfferOpen) return;
+        try
+        {
+            if (!DriverSetupHelper.DriverPayloadPresent)
+            {
+                // A packaging bug, not a user problem: the offer
+                // would be a dead button, so the session log gets
+                // the warning and the user keeps the engine's words.
+                _sessionLog.Write("WARNING: this install is missing the engine\\driver package (DayLinkGoggles.inf, DayLinkGoggles.cat, DayLinkDriverCert.cer), so the goggles-connection setup cannot be offered.");
+                return;
+            }
+            if (!GogglesUsb.IsGogglesPresent()) return;
+            if (GogglesUsb.IsWinUsbBound()) return;
+
+            _driverOfferOpen = true;
+            var offer = new ContentDialog
+            {
+                XamlRoot = RootGrid.XamlRoot,
+                Title = "Before you connect",
+                PrimaryButtonText = "Set it up",
+                CloseButtonText = "Not now",
+                DefaultButton = ContentDialogButton.Primary,
+                Content = new TextBlock
+                {
+                    Text = DriverSetupCopy.BeforeSetup,
+                    TextWrapping = TextWrapping.Wrap,
+                },
+            };
+            if (await offer.ShowAsync() != ContentDialogResult.Primary) return;
+
+            // Beat 2 lands in the console BEFORE the elevated run
+            // starts, so it is the last thing read before the
+            // Windows prompt appears (the prompt covers the
+            // screen while it is up).
+            FormLog(DriverSetupCopy.DuringPrompt);
+            var (outcome, resultLines) = await DriverSetupHelper.RunAsync();
+            if (resultLines.Count > 0)
+            {
+                FormLog("Goggles connection setup — the elevated run's report:");
+                foreach (var line in resultLines) FormLog(line);
+            }
+
+            switch (outcome)
+            {
+                case DriverSetupOutcome.AlreadyBound:
+                case DriverSetupOutcome.Installed:
+                    var done = new ContentDialog
+                    {
+                        XamlRoot = RootGrid.XamlRoot,
+                        Title = "One-time setup",
+                        PrimaryButtonText = "Connect now",
+                        CloseButtonText = "Later",
+                        DefaultButton = ContentDialogButton.Primary,
+                        Content = new TextBlock
+                        {
+                            Text = DriverSetupCopy.AfterSuccess,
+                            TextWrapping = TextWrapping.Wrap,
+                        },
+                    };
+                    if (await done.ShowAsync() == ContentDialogResult.Primary)
+                    {
+                        _toolyaUsbFailureSeen = false;
+                        await _engine.ConnectAsync(_appMode, SelectedAppName(), SelectedFps());
+                    }
+                    break;
+                case DriverSetupOutcome.Declined:
+                    FormLog(DriverSetupCopy.Declined);
+                    break;
+                default: // Failed, Missing
+                    foreach (var line in DriverSetupCopy.ManualFallback) FormLog(line);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            FormLog($"WARNING: the goggles connection setup could not run ({ex.Message}).");
+        }
+        finally { _driverOfferOpen = false; }
+    }
 
     private string SelectedAppName() => _appMode ? _appName : "";
 
