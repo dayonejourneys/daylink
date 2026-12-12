@@ -103,6 +103,18 @@ namespace DayLink.WinUI;
 /// Brock's call, Dec 12, 2026). The engine library is untouched —
 /// detection rides the state and log lines the app already
 /// receives.
+///
+/// Round 4 (the Dec 12, 2026 parity review, items 1-3): committed
+/// source picks now reach the capture — the Full Screen tile and
+/// the chooser's commits funnel into the engine's SwitchSourceAsync
+/// while a session is live (the Mac's applySourcePick), so a window
+/// pick switches the running stream instead of waiting for the
+/// next Connect; and the status card gains the Mac's Connect setup
+/// presentation — while a Connect is in its setup phases, the
+/// setup card (logo, "Setting up your goggles", a progress bar
+/// stepped from the engine's states, the phase as caption)
+/// replaces the card's ordinary rows, exactly the Mac's rule, and
+/// clears on any terminal state.
 /// </summary>
 public sealed partial class MainWindow : Window
 {
@@ -140,6 +152,15 @@ public sealed partial class MainWindow : Window
     private bool _appMode;
     private string _appName = "";
     private bool _pickerOpen;
+    // The Connect setup card (Round 4): _inSetup while a Connect is
+    // in its setup phases; _setupProgress only ever rises within
+    // one setup (the Mac's setupPhase takes the max); the ordinary
+    // status card height is remembered so the window's minimum
+    // floor can grow by the setup card's extra while it shows —
+    // the banner row's rule, applied to the card.
+    private bool _inSetup;
+    private double _setupProgress;
+    private double _statusCardOrdinaryHeight;
     // The driver-shaped Connect failure, as seen in the engine's
     // log this attempt (set on engine threads, consumed on the UI
     // thread at the Failed transition): toolya found the goggles
@@ -165,7 +186,11 @@ public sealed partial class MainWindow : Window
 
     private const string Edition = "Preview";
     private static readonly DateTime BetaEnd = new(2027, 1, 1);
-    private static bool BetaExpired => DateTime.Now >= BetaEnd;
+    // A5: the Mac's rule carries its edition guard
+    // (dayLinkBetaExpired = dayLinkEdition == "Preview" && Date()
+    // >= dayLinkBetaEnd) — the cutoff applies to Preview builds,
+    // not to any build that happens to ship this code.
+    private static bool BetaExpired => Edition == "Preview" && DateTime.Now >= BetaEnd;
 
     public MainWindow()
     {
@@ -202,7 +227,7 @@ public sealed partial class MainWindow : Window
         // the update check.
         RefreshUi();
         if (BetaExpired)
-            FormLog("This beta build ended on January 1, 2027. Get the current version at https://getdaylink.com");
+            FormLog("Beta build expired: this beta ended on January 1, 2027. Get the current version at https://getdaylink.com");
         LoadSettings();
         EnsureAnalyticsId();
         GaEvent("app_launch");
@@ -362,6 +387,7 @@ public sealed partial class MainWindow : Window
         Fps60Radio.IsEnabled = Fps100Radio.IsEnabled = Fps120Radio.IsEnabled = fpsEnabled;
 
         UpdateSimHint();
+        UpdateSetupCard(state);
 
         string? warning = FrameRateWarning();
         FrameRateWarningText.Text = warning ?? "";
@@ -374,6 +400,66 @@ public sealed partial class MainWindow : Window
         UpdateAwakeHold();
 
         if (BetaExpired) ApplyBetaEnded();
+    }
+
+    // ------------------------------------------------------------------
+    // The Connect setup card (Round 4; the Mac's connectSetupView)
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// The setup card's driver, called from RefreshUi on every
+    /// state change. Shown exactly while a Connect is in its setup
+    /// phases — the engine's EnablingAdb, WaitingReplug,
+    /// StartingMods and Connecting states — and cleared on any
+    /// terminal state, the Mac's rule (setStatus clears
+    /// inConnectSetup on any terminal status). The bar is stepped
+    /// from the engine's states, mirroring the Mac's setupPhase
+    /// values: EnablingAdb 0.05 "Looking for your goggles…",
+    /// WaitingReplug 0.05 "Still looking for the goggles…",
+    /// StartingMods 0.35 "Setting up DayLink on the goggles…" on a
+    /// first install or 0.8 "Goggles already set up." when the mods
+    /// only need starting, Connecting 0.9 "Starting the stream…".
+    /// The install/start distinction rides the engine's Detail,
+    /// which is where the engine itself makes it. Progress takes
+    /// the max within one setup (the Mac's setupPhase rule), so a
+    /// state that revisits an earlier step never moves the bar
+    /// backwards; entering setup afresh resets it.
+    /// </summary>
+    private void UpdateSetupCard(EngineState state)
+    {
+        bool show = state is EngineState.EnablingAdb or EngineState.WaitingReplug
+            or EngineState.StartingMods or EngineState.Connecting;
+        if (show)
+        {
+            if (!_inSetup) { _inSetup = true; _setupProgress = 0; }
+            var (text, progress) = state switch
+            {
+                EngineState.EnablingAdb => ("Looking for your goggles…", 0.05),
+                EngineState.WaitingReplug => ("Still looking for the goggles…", 0.05),
+                EngineState.StartingMods => _engine.Detail.StartsWith("Setting up DayLink", StringComparison.Ordinal)
+                    ? ("Setting up DayLink on the goggles…", 0.35)
+                    : ("Goggles already set up.", 0.8),
+                _ => ("Starting the stream…", 0.9),
+            };
+            _setupProgress = Math.Max(_setupProgress, progress);
+            SetupPhaseText.Text = text;
+            SetupProgressBar.Value = _setupProgress;
+        }
+        else
+        {
+            _inSetup = false;
+            _setupProgress = 0;
+            // The card's ordinary height, remembered while it is
+            // what's showing: UpdateMinimumSize grows the floor by
+            // the setup card's extra over this, the banner rule.
+            if (StatusCard.ActualHeight > 0) _statusCardOrdinaryHeight = StatusCard.ActualHeight;
+        }
+        SetupPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        var ordinary = show ? Visibility.Collapsed : Visibility.Visible;
+        StatusHeadlineGrid.Visibility = ordinary;
+        StatusDivider.Visibility = ordinary;
+        ChecksExpander.Visibility = ordinary;
+        if (show) DispatcherQueue?.TryEnqueue(DispatcherQueuePriority.Low, UpdateMinimumSize);
     }
 
     /// <summary>
@@ -411,9 +497,20 @@ public sealed partial class MainWindow : Window
         _ => "BrandGoldBrush",
     }];
 
+    /// <summary>
+    /// A5: the ended state in the Mac's presentation — an error
+    /// status (the pill reads "Needs attention", the dot the bad
+    /// red) carrying the Mac's detail sentence, the dedicated
+    /// ended banner (never the update banner), and Connect off.
+    /// Runs at the end of RefreshUi and on a Connect attempt, so
+    /// the presentation holds in every state the window passes
+    /// through.
+    /// </summary>
     private void ApplyBetaEnded()
     {
-        HeadlineText.Text = "This beta build has ended.";
+        HeadlineText.Text = "This beta build has ended. Get the current version at getdaylink.com.";
+        PillText.Text = "Needs attention";
+        PillDot.Fill = (Brush)Application.Current.Resources["StatusBadBrush"];
         _updateUrl = "https://getdaylink.com";
         BetaBanner.IsOpen = true;
         UpdateBannerRowVisibility();
@@ -451,7 +548,15 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            _minHeightDip = BaseMinHeightDip + BannerRow.ActualHeight;
+            // The setup card's extra over the status card's ordinary
+            // height joins the banner row's extra (Round 4): while
+            // the setup presentation replaces the card's rows, the
+            // floor grows by the difference, so the taller card can
+            // never squeeze the console below its own floor either.
+            double setupExtra = _inSetup && _statusCardOrdinaryHeight > 0
+                ? Math.Max(0, StatusCard.ActualHeight - _statusCardOrdinaryHeight)
+                : 0;
+            _minHeightDip = BaseMinHeightDip + BannerRow.ActualHeight + setupExtra;
             if (_initialSizeApplied && !_clampingToMinimum)
             {
                 double scale = RootGrid.XamlRoot?.RasterizationScale ?? 1.0;
@@ -615,7 +720,12 @@ public sealed partial class MainWindow : Window
 
     private async void OnConnectClicked(object sender, RoutedEventArgs e)
     {
-        if (BetaExpired) { ApplyBetaEnded(); return; }
+        if (BetaExpired)
+        {
+            ApplyBetaEnded();
+            FormLog("Connect blocked: this beta build ended on January 1, 2027.");
+            return;
+        }
         _toolyaUsbFailureSeen = false;
         await _engine.ConnectAsync(_appMode, SelectedAppName(), SelectedFps());
     }
@@ -726,6 +836,7 @@ public sealed partial class MainWindow : Window
     {
         if (!_uiReady) return;
         SetAppMode(false);
+        RequestLiveSourceSwitch();
     }
 
     private void OnAppTileChecked(object sender, RoutedEventArgs e)
@@ -820,6 +931,14 @@ public sealed partial class MainWindow : Window
 
     private sealed record AppWindowInfo(string Title, string ProcessName);
 
+    // The known sims (the Mac's list, the WinForms KnownSims):
+    // matched against the running-app scan — the process name
+    // equal to a sim name, or the window title starting with it —
+    // and offered in the chooser as one-tap picks (the Mac's
+    // detected-sim chips, which the WinUI chooser did not have).
+    private static readonly string[] KnownSims =
+        { "Uncrashed", "Liftoff", "Velocidrone", "DRL Simulator", "FPV.SkyDive", "TRYP FPV", "FPV Kamikaze Drone" };
+
     /// <summary>
     /// The scan, with the Mac's pick validation funneled through
     /// it (refreshDetectedApps in GogglesLinkApp.swift): every
@@ -884,6 +1003,11 @@ public sealed partial class MainWindow : Window
     // takes the picked app's largest window, so the choices are
     // apps — here, the window titles the scan reports, which is
     // what the Windows capture path consumes.
+    //
+    // Above the list sit the detected-sim chips (the Mac's one-tap
+    // picks): the running apps a known sim claims, each a single
+    // tap that commits and closes — the WinForms row's behavior,
+    // carried into the chooser the WinUI had shipped without it.
     // ------------------------------------------------------------------
 
     private async void OpenAppPicker()
@@ -930,6 +1054,24 @@ public sealed partial class MainWindow : Window
                 TextWrapping = TextWrapping.Wrap,
                 MinWidth = 380,
             };
+            // The detected-sim chips (the Mac's one-tap picks):
+            // a "Detected sims:" caption and a row of chips above
+            // the list, rebuilt by BuildChips on every refresh and
+            // collapsed entirely when no known sim is running.
+            var simsLabel = new TextBlock
+            {
+                Text = "Detected sims:",
+                Foreground = (Brush)Application.Current.Resources["TextFaintBrush"],
+            };
+            var simsPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var simsScroller = new ScrollViewer
+            {
+                Content = simsPanel,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollMode = ScrollMode.Enabled,
+                VerticalScrollMode = ScrollMode.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            };
             var panel = new StackPanel { Spacing = 12 };
             if (staleCleared)
             {
@@ -940,6 +1082,8 @@ public sealed partial class MainWindow : Window
                     Foreground = (Brush)Application.Current.Resources["TextFaintBrush"],
                 });
             }
+            panel.Children.Add(simsLabel);
+            panel.Children.Add(simsScroller);
             panel.Children.Add(list);
             panel.Children.Add(emptyText);
 
@@ -974,6 +1118,36 @@ public sealed partial class MainWindow : Window
                     grid.Children.Add(current);
                     list.Items.Add(new ListViewItem { Content = grid, Tag = app.Title });
                 }
+            }
+
+            // The chips mirror the WinForms row: the detected
+            // apps a known sim claims (process name equal, or
+            // title starting with the sim's name), each chip
+            // labeled with the process name. A chip tap is a
+            // committed pick in one tap — it commits the sim's
+            // real window title through CommitAppPick (the same
+            // updates a sheet commit makes, live switch included)
+            // and closes the chooser.
+            void BuildChips()
+            {
+                simsPanel.Children.Clear();
+                var sims = _detectedApps.Where(a => KnownSims.Any(s =>
+                    string.Equals(a.ProcessName, s, StringComparison.OrdinalIgnoreCase)
+                    || a.Title.StartsWith(s, StringComparison.OrdinalIgnoreCase))).ToList();
+                foreach (var sim in sims)
+                {
+                    var chip = new Button { Content = sim.ProcessName };
+                    string title = sim.Title;
+                    chip.Click += (_, _) =>
+                    {
+                        CommitAppPick(title);
+                        dialog.Hide();
+                    };
+                    simsPanel.Children.Add(chip);
+                }
+                var vis = sims.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                simsLabel.Visibility = vis;
+                simsScroller.Visibility = vis;
             }
 
             // The Mac's row treatment, in the dialog's own theme:
@@ -1021,6 +1195,7 @@ public sealed partial class MainWindow : Window
                 if (!titles.SequenceEqual(shown, StringComparer.OrdinalIgnoreCase))
                 {
                     BuildRows();
+                    BuildChips();
                     // A pending selection that disappeared falls
                     // back to the committed pick, or to nothing.
                     if (pending is not null && !titles.Contains(pending, StringComparer.OrdinalIgnoreCase))
@@ -1056,6 +1231,7 @@ public sealed partial class MainWindow : Window
             dialog.Opened += (_, _) => list.Focus(FocusState.Programmatic);
 
             BuildRows();
+            BuildChips();
             SelectPending();
             bool hasApps = _detectedApps.Count > 0;
             list.Visibility = hasApps ? Visibility.Visible : Visibility.Collapsed;
@@ -1081,7 +1257,10 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// A committed pick (the Mac's applySourcePick, the app-mode
     /// half): the pick is saved, the tile names it, and RefreshUi
-    /// re-derives Connect's enable state from it.
+    /// re-derives Connect's enable state from it. While a session
+    /// is live the commit also goes to the engine's switch — the
+    /// pick is what a live session was missing until Round 4: it
+    /// saved and repainted, and nothing anywhere applied it.
     /// </summary>
     private void CommitAppPick(string title)
     {
@@ -1090,6 +1269,24 @@ public sealed partial class MainWindow : Window
         UpdateAppTileSubtitle();
         UpdateSimHint();
         RefreshUi();
+        RequestLiveSourceSwitch();
+    }
+
+    /// <summary>
+    /// The live half of every committed source pick (the Mac's
+    /// applySourcePick funnel): the Full Screen tile commits on the
+    /// tap itself; an app pick commits in CommitAppPick. While the
+    /// engine is Connecting or Streaming the selection goes to
+    /// SwitchSourceAsync, which compares it against the session's
+    /// own source — a match is a logged no-op, a difference
+    /// restarts only the stream. In every other state there is no
+    /// session to switch, and the pick is the ordinary selection
+    /// the next Connect reads.
+    /// </summary>
+    private void RequestLiveSourceSwitch()
+    {
+        if (_state is EngineState.Connecting or EngineState.Streaming)
+            _ = _engine.SwitchSourceAsync(_appMode, _appMode ? _appName : "");
     }
 
     // ------------------------------------------------------------------
@@ -1202,7 +1399,12 @@ public sealed partial class MainWindow : Window
     /// Copy diagnostics, ported line for line — including the
     /// "Session log: &lt;path&gt;" line, which stays by standing
     /// decision (divergence 61 removed the path from the console's
-    /// ambient lines, never from diagnostics).
+    /// ambient lines, never from diagnostics). L7: the composed
+    /// text goes through the engine's redaction before it reaches
+    /// the clipboard — the home path becomes "~" and the serial
+    /// shows as "goggles-…XY" — and the session ID line (L6) ties
+    /// the paste to its session log. The log file on disk keeps
+    /// the full detail.
     /// </summary>
     private string DiagnosticsText()
     {
@@ -1220,8 +1422,9 @@ public sealed partial class MainWindow : Window
         sb.AppendLine($"Settings: source {(_appMode ? $"App Window ({(_appName.Length > 0 ? _appName : "no window picked")})" : "Full Screen")}, {SelectedFps()} fps, {_engine.BitrateMbit} Mbit/s, display {_displayHz} Hz");
         sb.AppendLine(_lastStatsLine ?? "Stats: no stream yet in this session");
         sb.AppendLine(_updateMessage ?? "Update check: no newer version found in this session");
+        sb.AppendLine($"Session: {_sessionLog.SessionId}");
         sb.AppendLine($"Session log: {_sessionLog.FilePath}");
-        return sb.ToString();
+        return SessionLog.RedactForExport(sb.ToString(), gogglesSerial.Length > 0 ? gogglesSerial : null);
     }
 
     private void OnOpenLogFolderClicked(object sender, RoutedEventArgs e)
@@ -1654,16 +1857,21 @@ public sealed partial class MainWindow : Window
             if (File.Exists(path))
             {
                 LogoImage.Source = new BitmapImage(new Uri(path));
+                // The setup card shows the same brand logo (the
+                // Mac's connectSetupView leads with it).
+                SetupLogoImage.Source = new BitmapImage(new Uri(path));
             }
             else
             {
                 LogoImage.Visibility = Visibility.Collapsed;
+                SetupLogoImage.Visibility = Visibility.Collapsed;
                 CrashLog.WriteWarning("header logo asset missing beside the exe: " + path);
             }
         }
         catch (Exception ex)
         {
             LogoImage.Visibility = Visibility.Collapsed;
+            SetupLogoImage.Visibility = Visibility.Collapsed;
             CrashLog.WriteWarning("header logo failed to load: " + ex.Message);
         }
     }
