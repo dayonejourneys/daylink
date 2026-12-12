@@ -1,0 +1,64 @@
+﻿; DayLinkGoggles.inf
+;
+; DayLink's Windows connection to the DJI Goggles 3. This package does
+; exactly one thing: it binds the WinUSB driver that already ships
+; inside Windows (winusb.sys, referenced from the inbox winusb.inf -
+; no driver files are copied) to ONE interface of ONE device:
+;
+;   USB\VID_2CA3&PID_0020&MI_04 - the goggles' pre-setup ("DUML")
+;   bulk interface, the pipe DayLink's tools must open before the
+;   goggles' own networking (adb) is switched on. Nothing else is
+;   bound: not the network interface (MI_00), not the data interface
+;   (MI_01), not storage (MI_02), and not the post-setup adb
+;   interface - since Dec 12, 2026 the post-setup steps ride the adb
+;   connection itself, so no second binding is needed (field proof:
+;   DRIVER-INSTALL-RESEARCH.md and the Dec 12, 2026 stream log).
+;
+; The catalog (DayLinkGoggles.cat) is signed by DayLink's own
+; certificate; DayLinkDriverSetup.exe places that certificate in the
+; machine's trusted stores before installing this package, and the
+; package is only ever offered at the first Connect, with the user
+; told why (Brock's decision, Dec 12, 2026: the interim self-signed
+; route; attestation signing replaces the certificate later without
+; changing this INF).
+;
+; Saved as UTF-8 with BOM so the em dash in the device name survives.
+
+[Version]
+Signature="$Windows NT$"
+Class=USBDevice
+ClassGuid={88BAE032-5A81-49f0-BC3D-A4FF138216D6}
+Provider=%ProviderName%
+CatalogFile=DayLinkGoggles.cat
+DriverVer=12/12/2026,1.0.0.0
+PnpLockdown=1
+
+[Manufacturer]
+%ProviderName%=DeviceList,NTamd64,NTarm64
+
+[DeviceList.NTamd64]
+%DeviceName%=DeviceInstall,USB\VID_2CA3&PID_0020&MI_04
+
+[DeviceList.NTarm64]
+%DeviceName%=DeviceInstall,USB\VID_2CA3&PID_0020&MI_04
+
+[DeviceInstall]
+Include=winusb.inf
+Needs=WINUSB.NT
+
+[DeviceInstall.Services]
+Include=winusb.inf
+Needs=WINUSB.NT.Services
+
+[DeviceInstall.HW]
+AddReg=DeviceInstall.HW.AddReg
+
+; The standard WinUSB interface GUID (what winusb.inf itself
+; registers, and what the tools look for) plus a DayLink-specific
+; GUID, registered together as one multi-string.
+[DeviceInstall.HW.AddReg]
+HKR,,DeviceInterfaceGUIDs,0x10000,"{DEE824EF-729B-4A0E-9C14-B7117D33A817}","{FA79D3C3-8C45-4452-AC7F-8FEBE514B23F}"
+
+[Strings]
+ProviderName="DayLink"
+DeviceName="DJI Goggles 3 — DayLink connection"
