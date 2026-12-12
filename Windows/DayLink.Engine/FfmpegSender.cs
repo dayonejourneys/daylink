@@ -44,17 +44,31 @@ public sealed class WindowNotFoundException : Exception
 /// splash is never stuck behind encoder probes — parity review
 /// item 3): it test-runs the candidates on throwaway processes and
 /// remembers only the winner, and the StartAsync that follows on
-/// the same instance launches that encoder directly. A fresh
-/// sender instance proves again from the top, so the "remember
-/// nothing across Connects" rule below is unchanged.
+/// the same instance launches that encoder directly. Within one
+/// app run the engine remembers the winner across sender instances
+/// and seeds it back as a hint (SeedEncoderHint): the hint only
+/// reorders the candidate list — the remembered encoder is still
+/// test-run on the real capture first, and a failed test falls
+/// through to the full preference order, so changed drivers or
+/// GPUs can never strand the app on a stale answer. Nothing is
+/// remembered across app runs.
 ///
 /// The app-window pick is an app identity, not a frozen title
 /// string (parity review item 1, the Mac's sckwin rule): before any
 /// candidate starts, the pick is resolved against the live window
-/// list — forgiving match, largest window wins — to the exact
-/// current title gdigrab's FindWindow semantics require, and a pick
-/// that no longer resolves fails as WindowNotFoundException, never
-/// as an encoder failure.
+/// list — forgiving match, largest window wins — and a pick that no
+/// longer resolves fails as WindowNotFoundException, never as an
+/// encoder failure. The capture itself is the DESKTOP REGION the
+/// winning window covers, not gdigrab's title= window grab: the
+/// Dec 12, 2026 field run proved title= returns pure black for
+/// GPU-composed windows (Chrome, frontmost and focused, streamed
+/// 60 fps at 0.04 Mbit/s while the desktop grab of the same screen
+/// carried real content at 10 Mbit/s), because that content never
+/// reaches the surface the window grab reads. The region grab is
+/// the same composed-desktop path full-screen capture already
+/// proves, cropped to the window's rectangle; the app brings the
+/// window to the front (T13), so what covers that rectangle is the
+/// window itself.
 /// </summary>
 public sealed class FfmpegSender
 {
@@ -91,11 +105,21 @@ public sealed class FfmpegSender
     // itself missing ("Can't find window"): the candidate loop
     // reads it after a failed proof and fails the whole start as a
     // window failure instead of cycling the remaining encoders into
-    // the graphics-driver message (parity review item 1).
+    // the graphics-driver message (parity review item 1). Region
+    // capture resolves the window before ffmpeg starts, so a
+    // missing window now throws from ResolveCaptureInput first;
+    // this watch stays as a guard for the same failure arriving
+    // from ffmpeg itself.
     private volatile bool _windowMissing;
     // The encoder ProveEncoderAsync proved on this instance, if
     // any: StartAsync launches it directly, without re-testing.
     private string? _provenEncoder;
+    // The encoder a previous sender proved earlier in this app
+    // run, seeded by the engine (SeedEncoderHint). A hint only:
+    // RunCandidatesAsync tries it first but still test-runs it on
+    // the real capture, and falls through to the preference order
+    // when it no longer proves.
+    private string? _encoderHint;
     // True once at least one complete progress block has been parsed;
     // before that, Unique is unavailable rather than guessed.
     public bool HasDupData => _hasDupData;
@@ -182,6 +206,14 @@ public sealed class FfmpegSender
     private static extern bool GetWindowRect(IntPtr hWnd, out WindowRect rect);
 
     [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int nIndex);
+
+    private const int SmXVirtualScreen = 76;
+    private const int SmYVirtualScreen = 77;
+    private const int SmCxVirtualScreen = 78;
+    private const int SmCyVirtualScreen = 79;
+
+    [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
 
     [DllImport("user32.dll")]
@@ -199,11 +231,8 @@ public sealed class FfmpegSender
     }
 
     /// <summary>
-    /// Resolves a committed app pick to the exact, current title of
-    /// the window gdigrab must be handed. gdigrab resolves title=
-    /// with Win32 FindWindow: the complete, exact, case-sensitive
-    /// title of a top-level window, or capture aborts. The pick, by
-    /// contrast, names the app — the Mac's sckwin matches it
+    /// Resolves a committed app pick against the live window list.
+    /// The pick names the app — the Mac's sckwin matches it
     /// substring, case-insensitive, against the app name or the
     /// window title and takes the largest window (sckwin/main.swift).
     /// This is the Windows shape of that rule, over the process
@@ -211,17 +240,12 @@ public sealed class FfmpegSender
     /// substring match either way (a title that drifted by a suffix
     /// since the pick still finds its window), then the process
     /// name; the largest window wins inside a tier. The winner's
-    /// CURRENT title is what comes back, so drift between pick and
-    /// Connect heals itself. Null when nothing matches — the caller
-    /// fails the start as a window failure, honestly.
-    /// </summary>
-    private static string? ResolveWindowTitle(string pick) => ResolveWindow(pick)?.Title;
-
-    /// <summary>
-    /// The resolution behind ResolveWindowTitle, with the winning
-    /// window's handle kept: the same scan and the same tiers, so
-    /// the window the capture resolved is the window any other
-    /// consumer (T13's bring-to-front) acts on.
+    /// CURRENT title and handle come back, so drift between pick
+    /// and Connect heals itself, and the window the capture
+    /// resolved is the window every other consumer (the region
+    /// grab, T13's bring-to-front) acts on. Null when nothing
+    /// matches — the caller fails the start as a window failure,
+    /// honestly.
     /// </summary>
     private static (string Title, IntPtr Handle)? ResolveWindow(string pick)
     {
@@ -273,25 +297,61 @@ public sealed class FfmpegSender
     }
 
     /// <summary>
-    /// The capture input for one sender run: empty for the desktop,
-    /// else the picked app's resolved current title. Logs the chosen
+    /// What one sender run captures: the whole desktop, or the
+    /// desktop region the picked app's window covers (offset and
+    /// size in virtual-screen pixels). The region form exists
+    /// because gdigrab's title= window grab reads GPU-composed
+    /// windows as pure black (Dec 12, 2026 field proof: Chrome,
+    /// frontmost and focused, streamed black at 0.04 Mbit/s while
+    /// the desktop grab of the same screen carried real content);
+    /// the desktop grab reads the composed screen, which is where
+    /// those windows actually appear.
+    /// </summary>
+    private sealed record CaptureSpec(string Title, int OffsetX, int OffsetY, int Width, int Height)
+    {
+        public static readonly CaptureSpec Desktop = new("", 0, 0, 0, 0);
+        public bool IsDesktop => Title.Length == 0;
+    }
+
+    /// <summary>
+    /// The capture input for one sender run: the desktop, or the
+    /// region of the window the pick resolves to. Logs the chosen
     /// source — until now neither the engine nor the sender ever
     /// logged it, so a session log could not show which source a
-    /// session actually ran (parity review item 1).
+    /// session actually ran (parity review item 1). A minimized
+    /// window is restored first (its rectangle is a placeholder
+    /// off-screen position while iconic, so the rectangle is
+    /// polled briefly until the real one lands); the rectangle is
+    /// then clipped to the virtual screen, and a window with no
+    /// on-screen area at all fails as a window failure, honestly.
     /// </summary>
-    private string ResolveCaptureInput(string appName)
+    private CaptureSpec ResolveCaptureInput(string appName)
     {
         if (string.IsNullOrWhiteSpace(appName))
         {
             Log?.Invoke("Capture source: full screen (desktop).");
-            return "";
+            return CaptureSpec.Desktop;
         }
-        string? resolved = ResolveWindowTitle(appName);
-        if (resolved == null) throw new WindowNotFoundException(appName);
-        Log?.Invoke(string.Equals(resolved, appName, StringComparison.Ordinal)
-            ? $"Capture source: app window \"{resolved}\"."
-            : $"Capture source: app window \"{resolved}\" (picked as \"{appName}\").");
-        return resolved;
+        if (ResolveWindow(appName) is not { } window || window.Handle == IntPtr.Zero)
+            throw new WindowNotFoundException(appName);
+        Log?.Invoke(string.Equals(window.Title, appName, StringComparison.Ordinal)
+            ? $"Capture source: app window \"{window.Title}\"."
+            : $"Capture source: app window \"{window.Title}\" (picked as \"{appName}\").");
+        if (IsIconic(window.Handle)) ShowWindow(window.Handle, SwRestore);
+        WindowRect r = default;
+        for (int i = 0; i < 12; i++)
+        {
+            if (GetWindowRect(window.Handle, out r) && r.Left > -30000) break;
+            Thread.Sleep(50);
+        }
+        int vx = GetSystemMetrics(SmXVirtualScreen), vy = GetSystemMetrics(SmYVirtualScreen);
+        int vw = GetSystemMetrics(SmCxVirtualScreen), vh = GetSystemMetrics(SmCyVirtualScreen);
+        int left = Math.Max(r.Left, vx), top = Math.Max(r.Top, vy);
+        int right = Math.Min(r.Right, vx + vw), bottom = Math.Min(r.Bottom, vy + vh);
+        if (right - left < 2 || bottom - top < 2)
+            throw new WindowNotFoundException(appName);
+        Log?.Invoke($"Capture region: {right - left}x{bottom - top} at {left},{top} — the screen area the window covers.");
+        return new CaptureSpec(window.Title, left, top, right - left, bottom - top);
     }
 
     private static string[] EncoderArgs(string encoder, int kbit, int gop) => encoder switch
@@ -314,10 +374,13 @@ public sealed class FfmpegSender
     /// A failed candidate is killed and the next one tried, best
     /// first, inside this one Connect — the caller sees either a
     /// working sender or one clear failure, never a stream that
-    /// silently produces nothing. Nothing about the outcome is
-    /// remembered across Connects: the next Connect tests again from
-    /// the top, because drivers and GPUs change and a stale answer
-    /// could strand a machine on the slow encoder (or a broken one)
+    /// silently produces nothing. Within an app run the winner is
+    /// remembered as a hint for the next sender (SeedEncoderHint),
+    /// but the hint is never trusted: the next proof test-runs it
+    /// first on the real capture and falls through to the full
+    /// preference order when it fails, because drivers and GPUs
+    /// change and a stale answer could strand a machine on the
+    /// slow encoder (or a broken one)
     /// for good. When ProveEncoderAsync already proved an encoder on
     /// this instance (the Connect flow proves before the bridge
     /// starts), that encoder is launched directly.
@@ -326,7 +389,7 @@ public sealed class FfmpegSender
     {
         if (_provenEncoder is { } proven)
         {
-            string input = ResolveCaptureInput(appName);
+            var input = ResolveCaptureInput(appName);
             ResetCounters();
             var p = await StartWithEncoderAsync(input, fps, proven);
             Log?.Invoke($"Encoder: {proven}, {KbitFor(fps, proven)} kbit/s, GOP {fps * 2}.");
@@ -357,6 +420,15 @@ public sealed class FfmpegSender
     }
 
     /// <summary>
+    /// Seeds the encoder a previous sender proved earlier in this
+    /// app run. The hint only reorders the next proof's candidate
+    /// list — that encoder is test-run on the real capture like
+    /// any other candidate before a stream relies on it, and the
+    /// proof falls through to the preference order when it fails.
+    /// </summary>
+    public void SeedEncoderHint(string? encoder) => _encoderHint = encoder;
+
+    /// <summary>
     /// The candidate loop both entry points share. Resolves the
     /// capture input once, then test-runs each candidate encoder on
     /// it, best first. With keepWinner the first moving candidate's
@@ -369,8 +441,11 @@ public sealed class FfmpegSender
     /// </summary>
     private async Task<(string Encoder, Process? Process)> RunCandidatesAsync(string appName, int fps, bool keepWinner)
     {
-        string input = ResolveCaptureInput(appName);
-        foreach (var encoder in await PickCandidatesAsync())
+        var input = ResolveCaptureInput(appName);
+        var candidates = await PickCandidatesAsync();
+        if (_encoderHint is { } hint && candidates.Remove(hint))
+            candidates.Insert(0, hint);
+        foreach (var encoder in candidates)
         {
             ResetCounters();
             Process p;
@@ -400,7 +475,7 @@ public sealed class FfmpegSender
             {
                 try { if (!p.HasExited) p.Kill(); } catch { }
                 p.Dispose();
-                throw new WindowNotFoundException(appName.Length > 0 ? appName : input);
+                throw new WindowNotFoundException(appName.Length > 0 ? appName : input.Title);
             }
             if (moving)
             {
@@ -419,24 +494,29 @@ public sealed class FfmpegSender
     }
 
     /// <summary>
-    /// Launches ffmpeg with one named encoder. appName empty = full
-    /// desktop; otherwise the RESOLVED window title (ResolveCaptureInput
-    /// has already turned the pick into the exact current title
-    /// gdigrab's literal FindWindow match requires).
+    /// Launches ffmpeg with one named encoder. The spec is the
+    /// desktop, or the desktop region the picked window covers
+    /// (ResolveCaptureInput has already resolved the pick and
+    /// clipped its rectangle to the virtual screen): an app window
+    /// is captured as gdigrab desktop with offset and size, never
+    /// title= — the window grab reads GPU-composed windows as
+    /// black (Dec 12, 2026 field proof).
     /// NOTE (test phase): evaluate ddagrab (GPU capture) once a test
     /// PC exists — gdigrab is the proven path but copies frames
     /// through the CPU.
     /// </summary>
-    private async Task<Process> StartWithEncoderAsync(string appName, int fps, string encoder)
+    private async Task<Process> StartWithEncoderAsync(CaptureSpec spec, int fps, string encoder)
     {
         int kbit = KbitFor(fps, encoder);
         int gop = fps * 2;
 
         var args = new List<string> { "-hide_banner", "-loglevel", "error" };
-        if (string.IsNullOrWhiteSpace(appName))
+        if (spec.IsDesktop)
             args.AddRange(new[] { "-f", "gdigrab", "-framerate", fps.ToString(), "-i", "desktop" });
         else
-            args.AddRange(new[] { "-f", "gdigrab", "-framerate", fps.ToString(), "-i", $"title={appName}" });
+            args.AddRange(new[] { "-f", "gdigrab", "-framerate", fps.ToString(),
+                                  "-offset_x", spec.OffsetX.ToString(), "-offset_y", spec.OffsetY.ToString(),
+                                  "-video_size", $"{spec.Width}x{spec.Height}", "-i", "desktop" });
 
         args.AddRange(new[]
         {
