@@ -1,6 +1,7 @@
 # Build output
 bin/
 obj/
+Windows/DayLink.WinUI/driver/package/
 dist/
 dist-x64/
 dist-arm64/
