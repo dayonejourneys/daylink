@@ -18,7 +18,10 @@
   real session log lines. The checks Expander still starts
   COLLAPSED at launch (Brock, Dec 11, 2026 — standing direction):
   results show in the headline and pill, never by auto-expanding.
-  The window picker and the About dialog are Round 3.
+  Round 3 adds the window picker: tapping the App Window tile opens
+  the app chooser as a ContentDialog (built in the code-behind,
+  carrying the Mac picker's select-then-OK rules). The About dialog
+  is still to come.
 -->
 <Window
     x:Class="DayLink.WinUI.MainWindow"
@@ -296,13 +299,12 @@
         <!-- Source card (P1): "What to send", the two source tiles, and
              the Connect row inside the same card, as shipped. Round 2
              wires the tiles, Connect/Stop and the frame-rate radios to
-             the engine. The App Window tile selects app mode; the
-             window PICKER is Round 3 — until then the derived
-             no-pick behavior is the WinForms one (see SetAppMode in
-             the code-behind): the sim hint asks for a window and
-             Connect stays disabled until a pick exists. The
-             detected-sim chips row is also Round 3, with the picker
-             it belongs to. -->
+             the engine. Round 3: the App Window tile opens the app
+             chooser (a ContentDialog from the code-behind — the Mac
+             picker's rules), on the first tap and on re-taps of the
+             already-selected tile alike; until a pick is committed
+             the sim hint asks for a window and Connect stays disabled.
+             The detected-sim chips row remains future work. -->
         <Border x:Name="SourceCard" Grid.Row="3" Style="{StaticResource CardBorderStyle}">
             <StackPanel Spacing="10">
                 <TextBlock Text="What to send" Style="{ThemeResource BodyStrongTextBlockStyle}" />
@@ -310,11 +312,13 @@
                 <!-- Two RadioButtons, one GroupName group — the
                      evaluation's card template supplies the selected
                      treatment (2 px gold border, fill step, gold check
-                     badge). Which tile is checked at launch is a
-                     SETTING on Windows (the P5 divergence: the source
-                     mode is restored across launches); the markup
-                     default is Full Screen, and LoadSettings corrects
-                     it before the window shows. -->
+                     badge). Full Screen is checked at every launch
+                     (the Mac rule; the P5 divergence — restoring the
+                     source mode across launches — was retired by
+                     Brock's word on Dec 12, 2026): the markup default
+                     is Full Screen, and LoadSettings no longer
+                     overrides it. A saved app pick is still restored,
+                     as the App Window tile's subtitle. -->
                 <Grid x:Name="TilesGrid" ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -335,7 +339,7 @@
                         </Grid>
                     </RadioButton>
                     <RadioButton x:Name="AppTileRadio" Grid.Column="1" GroupName="SourceTiles"
-                                 Style="{StaticResource SourceTileRadioButtonStyle}" Checked="OnAppTileChecked">
+                                 Style="{StaticResource SourceTileRadioButtonStyle}" Checked="OnAppTileChecked" Click="OnAppTileClicked">
                         <Grid VerticalAlignment="Center">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -353,8 +357,8 @@
                 <!-- The sim hint (P3): app mode with no pick, or a
                      pick whose window closed. Wording is the
                      WinForms text verbatim; the running-apps list it
-                     names is the Round 3 picker. Gold — the palette's
-                     Warn tone. -->
+                     names is the chooser the App Window tile opens.
+                     Gold — the palette's Warn tone. -->
                 <TextBlock x:Name="SimHintText" TextWrapping="Wrap" Visibility="Collapsed"
                            Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{StaticResource BrandGoldBrush}" />
 
