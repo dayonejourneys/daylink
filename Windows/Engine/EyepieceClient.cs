@@ -66,6 +66,15 @@ public sealed class EyepieceClient : IDisposable
     // splash pts are never added here.
     private readonly HashSet<long> _livePts = new();
     private bool _liveConfirmed;
+    // Re-arms the live confirmation for a new pump on this same
+    // client (a live source switch restarts the sender and pump
+    // without replacing the client): the next live ack must be able
+    // to fire LiveFramesConfirmed again, or the switched session
+    // could never be promoted to Streaming. Stale pts from the old
+    // sender age out of _livePts within seconds (PruneSentAt), and
+    // the new sender's acks carry fresh pts, so a reset can only be
+    // satisfied by frames from the new source.
+    public void ResetLiveConfirmation() => _liveConfirmed = false;
     // Fired exactly once, when the first live AU is acked by the
     // bridge (see HandleMessage). GogglesEngine promotes the session
     // to Streaming on this event and on nothing else.
@@ -198,17 +207,31 @@ public sealed class EyepieceClient : IDisposable
         await OpenSocketAsync();
     }
 
-    // The splash stays up at least this long before live frames take
-    // over (Mac parity; owner, Dec 4, 2026: the logo holds a full five
-    // seconds), and the handover lands on a keyframe when one is at
-    // hand, waiting at most ~2 s past the minimum for one.
-    private const double SplashMinS = 5.0;
+    // Which clip the next pump plays in its splash phase: the logo
+    // on an ordinary start, the switching card on a source-switch
+    // restart (the Mac's --switching launch, eyepiece.py). Set via
+    // UseSwitchingSplash; consumed — and reset to Logo — by the
+    // PumpAsync that follows, so a stale choice can never leak into
+    // a later session.
+    public enum SplashClip { Logo, Switching }
+    private SplashClip _nextSplash = SplashClip.Logo;
+    public void UseSwitchingSplash() => _nextSplash = SplashClip.Switching;
+
+    // The splash hands over at the first live keyframe, with no
+    // minimum hold — the current Mac behavior on its x264 path
+    // (CORE-NOTES item 21), aligned Dec 12, 2026 (parity review
+    // item 3). The five-second minimum this replaces was the
+    // retired sckenc path's rule (owner, Dec 4, 2026); on a warm
+    // source switch the Mac's handover lands in ~0.25 s. When no
+    // keyframe is at hand the handover waits at most ~2 s past the
+    // (zero) minimum before taking the next frame regardless.
+    private const double SplashMinS = 0.0;
 
     /// <summary>
     /// Reads ffmpeg's raw H.264 stdout and forwards access units to the
-    /// bridge. While the encoder warms up, the DayLink logo splash plays
+    /// bridge. While the encoder warms up, the splash clip plays
     /// on its own connection (the Mac design): live AUs are dropped in
-    /// favour of logo AUs until the five-second minimum passes, then the
+    /// favour of splash AUs until the first live keyframe, then the
     /// stream takes over on a fresh connection (see ReconnectAsync), and
     /// a startup gate holds the frames behind the handover keyframe
     /// until the bridge acks a shown frame — proof its decoder is
@@ -220,7 +243,9 @@ public sealed class EyepieceClient : IDisposable
         var q = new ByteQueue();
         var chunk = new byte[262144];
 
-        var splashAus = LoadSplashAus();
+        var splashChoice = _nextSplash;
+        _nextSplash = SplashClip.Logo;
+        var (splashAus, splashIsSwitching) = LoadSplashAus(splashChoice);
         bool splashOn = splashAus is { Length: > 0 };
         // With no splash clip there is no handover to wait for: live
         // frames can flow from the first AU, so the takeover — and
@@ -237,7 +262,9 @@ public sealed class EyepieceClient : IDisposable
         {
             if (splashAus == null) return;
             if (splashIdx == 0)
-                Log?.Invoke("splash: showing the DayLink logo while capture starts");
+                Log?.Invoke(splashIsSwitching
+                    ? "splash: showing the switching card while capture starts"
+                    : "splash: showing the DayLink logo while capture starts");
             // Once the clip is exhausted, hold its last frame rather
             // than looping back to an empty progress bar (Mac rule).
             Emit(splashAus[Math.Min(splashIdx, splashAus.Length - 1)], isLive: false);
@@ -263,10 +290,11 @@ public sealed class EyepieceClient : IDisposable
                 double held = (DateTime.UtcNow - splashT0).TotalSeconds;
                 if (held < SplashMinS || (!IsKeyframe(au) && held < SplashMinS + 2.0))
                 {
-                    // Inside the splash's minimum hold (or just past
-                    // it, waiting briefly for a keyframe): this live AU
-                    // is dropped and the logo takes its slot, so the
-                    // splash keeps animating at frame pace.
+                    // Before the handover — the splash's (zero)
+                    // minimum hold has not passed, or it has and this
+                    // AU is not the keyframe being waited for: this
+                    // live AU is dropped and the splash takes its
+                    // slot, so the clip keeps animating at frame pace.
                     SendSplashAu();
                     return;
                 }
@@ -339,17 +367,27 @@ public sealed class EyepieceClient : IDisposable
     }
 
     /// <summary>
-    /// The pre-rendered DayLink logo clip (engine\splash.h264, the same
-    /// file the Mac ships), split into access units on AUD markers, each
-    /// AU prefixed with its AUD — the Mac fork's split exactly. Returns
-    /// null when the clip is not in the engine folder.
+    /// The pre-rendered splash clip, split into access units on AUD
+    /// markers, each AU prefixed with its AUD — the Mac fork's split
+    /// exactly. The logo (engine\splash.h264, the same file the Mac
+    /// ships) is the ordinary clip; a source switch asks for the
+    /// switching card (engine\splash-switching.h264) and falls back
+    /// to the logo when the card is not in the engine folder — the
+    /// Mac's own fallback rule in eyepiece.py. Returns null (and
+    /// false) when no clip is available.
     /// </summary>
-    private byte[][]? LoadSplashAus()
+    private (byte[][]? Aus, bool IsSwitching) LoadSplashAus(SplashClip choice)
     {
         try
         {
-            var file = Path.Combine(_tools.EngineDir, "splash.h264");
-            if (!File.Exists(file)) return null;
+            bool switching = choice == SplashClip.Switching;
+            var file = Path.Combine(_tools.EngineDir, switching ? "splash-switching.h264" : "splash.h264");
+            if (switching && !File.Exists(file))
+            {
+                switching = false;
+                file = Path.Combine(_tools.EngineDir, "splash.h264");
+            }
+            if (!File.Exists(file)) return (null, false);
             var raw = File.ReadAllBytes(file);
             var aus = new List<byte[]>();
             int pos = IndexOf(raw, Aud, 0);
@@ -367,9 +405,9 @@ public sealed class EyepieceClient : IDisposable
                 }
                 pos = next;
             }
-            return aus.Count > 0 ? aus.ToArray() : null;
+            return aus.Count > 0 ? (aus.ToArray(), switching) : (null, false);
         }
-        catch { return null; }
+        catch { return (null, false); }
     }
 
     private static int IndexOf(byte[] haystack, byte[] needle, int from)
