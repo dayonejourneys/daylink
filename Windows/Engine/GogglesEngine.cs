@@ -14,7 +14,12 @@ public enum EngineState
 ///   Connect  = find the goggles in adb (enable adb with toolya if needed),
 ///              install the natartos mods if they were never installed
 ///              (first setup, one time), start them if they are not
-///              running, start the Eyepiece bridge, then stream.
+///              running, prove the capture and encoder, start the
+///              Eyepiece bridge, then stream.
+///   Switch   = SwitchSourceAsync: a new source pick during a live
+///              session restarts only the sender and pump on the
+///              existing bridge (the Mac's applySourcePick); the
+///              mods and adb stay up.
 ///   Stop     = stop the stream only; adb and the mods stay on.
 ///   Disconnect &amp; Reboot = stop the stream, then `adb reboot` while adb is
 ///              still up; the goggles come back stock until the next Connect.
@@ -40,6 +45,15 @@ public sealed class GogglesEngine
     private CancellationTokenSource? _watchdogCts;
     private Task? _pumpTask;
     private int _sessionId;
+
+    // The running session's source — the session's truth, the Mac's
+    // lastConnectSettings (applySourcePick compares against it, not
+    // against whatever the tiles currently show): set by Connect,
+    // moved only by a completed SwitchSourceAsync swap. The stream
+    // detail and the DL-007 wording read it at fire time, so a
+    // switched session describes its NEW source.
+    private bool _sessionAppMode;
+    private string _sessionAppName = "";
 
     // Unique-rate sampling: the last client/sender counter readings
     // taken at a stats report. Differenced against the next report
@@ -150,6 +164,13 @@ public sealed class GogglesEngine
             _connectCts = cts;
             var ct = cts.Token;
             int session = ++_sessionId;
+            _sessionAppMode = appMode;
+            _sessionAppName = appName;
+            // The Mac's line, at the same moment (connect() entry):
+            // the session's settings, on the record before setup
+            // starts — a session log that cannot show the source is
+            // how the Dec 12 window-capture gap stayed invisible.
+            Say($"Session settings: source {(appMode ? $"app window ({appName})" : "full screen")}, {frameRate} fps, {BitrateMbit} Mbit/s.");
             try
             {
             _serial = await FindSerialAsync(ct);
@@ -164,7 +185,11 @@ public sealed class GogglesEngine
                 if (fw.Success) { Firmware = fw.Value; Say($"Goggles firmware: {Firmware}"); }
                 if (combined.Contains("silent", StringComparison.OrdinalIgnoreCase))
                 {
-                    SetState(EngineState.Failed, "The goggles did not answer. Power them off, wait 5 seconds, power them back on with the cable still connected, then tap Connect again.");
+                    // C2: the Mac's sentence for this outcome,
+                    // verbatim — the power cycle it describes (off,
+                    // cable in, on, worn so they stay awake) is the
+                    // one that revives a silent goggles.
+                    SetState(EngineState.Failed, "The goggles stayed silent. Power them OFF, keep the cable plugged in, power them ON, put them on so they stay awake, then tap Connect again.");
                     return;
                 }
                 // Fail fast on toolya's not-found result (first
@@ -185,17 +210,34 @@ public sealed class GogglesEngine
                     Say("Connect stopped: toolya could not find the goggles on USB, so there is nothing to wait for.");
                     return;
                 }
-                SetState(EngineState.WaitingReplug, "Waiting for the goggles in adb. If the cable prompt appeared, unplug and replug the USB cable now.");
-                var deadline = DateTime.UtcNow.AddSeconds(120);
-                while (_serial == null && DateTime.UtcNow < deadline)
+                // UPD-07 (C4; field, Dec 2 and Dec 3, 2026, the
+                // Mac's fix): toolya can report "ADB is already
+                // enabled" while the goggles never list in adb — a
+                // stale adb server is holding the dead endpoint
+                // from an earlier session. Bounce the server once
+                // before settling into the wait; nothing else is
+                // using adb yet.
+                if (combined.Contains("already enabled", StringComparison.OrdinalIgnoreCase))
                 {
-                    await Task.Delay(2000, ct);
+                    Say("toolya reports ADB already enabled, but the goggles are not listing — restarting the adb server once to clear any stale state.");
+                    await _tools.RunAsync("adb", "kill-server", timeoutMs: 10000, ct: ct);
+                    await _tools.RunAsync("adb", "start-server", timeoutMs: 10000, ct: ct);
                     _serial = await FindSerialAsync(ct);
                 }
                 if (_serial == null)
                 {
-                    SetState(EngineState.Failed, "The goggles never appeared in adb. Check the cable is a data cable and the goggles are on, then tap Connect again.");
-                    return;
+                    SetState(EngineState.WaitingReplug, "Waiting for the goggles in adb. If the cable prompt appeared, unplug and replug the USB cable now.");
+                    var deadline = DateTime.UtcNow.AddSeconds(120);
+                    while (_serial == null && DateTime.UtcNow < deadline)
+                    {
+                        await Task.Delay(2000, ct);
+                        _serial = await FindSerialAsync(ct);
+                    }
+                    if (_serial == null)
+                    {
+                        SetState(EngineState.Failed, "The goggles never appeared in adb. Check the cable is a data cable and the goggles are on, then tap Connect again.");
+                        return;
+                    }
                 }
             }
             Say($"Goggles found: {_serial}");
@@ -298,7 +340,18 @@ public sealed class GogglesEngine
             if (!modsRunning)
             {
                 SetState(EngineState.StartingMods, "Starting the natartos mods on the goggles...");
-                var (code, stdout, stderr) = await _tools.RunAsync("toolya", "natartos start", timeoutMs: 60000, ct: ct);
+                // Same env pin as the install above (Dec 12, 2026):
+                // without NATARTOS_ADB_HOST, toolya's start falls back
+                // to direct USB on the re-enumerated post-enable
+                // device and is refused ("Access denied") on Windows,
+                // where that interface has no WinUSB binding. Riding
+                // the adb server this Connect already used works.
+                var startEnv = new Dictionary<string, string>
+                {
+                    ["NATARTOS_ADB_HOST"] = "127.0.0.1:5037",
+                    ["NATARTOS_ADB_SERIAL"] = _serial!,
+                };
+                var (code, stdout, stderr) = await _tools.RunAsync("toolya", "natartos start", timeoutMs: 60000, ct: ct, env: startEnv);
                 foreach (var line in (stdout + stderr).Split('\n', StringSplitOptions.RemoveEmptyEntries)) Say(line.Trim());
                 if (code != 0)
                 {
@@ -310,17 +363,27 @@ public sealed class GogglesEngine
 
             SetState(EngineState.Connecting, "Starting the bridge and the stream...");
             _client = new EyepieceClient(_tools, _serial);
-            _client.Log += Say;
-            _client.StatsUpdated += OnClientStats;
-            _client.InfoReceived += info =>
+            _client.Log += line =>
             {
-                Say("INFO: " + info);
-                if (info.Contains("decoder=none"))
+                // S17 (the Mac's parseStats rule): the framebuffer
+                // warning rides the bridge's own "framebuffer
+                // unavailable" line — the banner goes up and the
+                // status detail is replaced with the Mac's words.
+                // (The old trigger, the INFO handshake's
+                // decoder=none, fired on a healthy-but-slow start
+                // as readily as on this; the bridge's own line is
+                // the condition itself.) The line still reaches
+                // the log like every bridge line.
+                if (line.Contains("framebuffer unavailable", StringComparison.OrdinalIgnoreCase))
                 {
                     BridgeWarning = true;
+                    Detail = "The bridge reports the goggles framebuffer is unavailable (fb_shared missing), so video cannot show yet. Try Disconnect & Reboot (About → Troubleshooting), then Connect again.";
                     StateChanged?.Invoke();
                 }
+                Say(line);
             };
+            _client.StatsUpdated += OnClientStats;
+            _client.InfoReceived += info => Say("INFO: " + info);
             // Truthful status (Dec 6 reconstruction; reliability audit
             // §2): the session is promoted to Streaming ONLY when the
             // bridge acks a live AU — proof a captured frame was shown
@@ -330,29 +393,49 @@ public sealed class GogglesEngine
             // stats look. The guards keep a late ack from reviving a
             // session that was stopped or replaced meanwhile.
             var thisClient = _client;
-            var streamDetail = appMode ? $"Streaming the {appName} window to the goggles." : "Streaming the full screen to the goggles.";
+            // The detail is computed at fire time from the session's
+            // source fields, not captured from this Connect's args:
+            // after a live source switch the same handler must
+            // promote the session with its NEW source's words.
             _client.LiveFramesConfirmed += () =>
             {
                 if (State != EngineState.Connecting || !ReferenceEquals(_client, thisClient)) return;
                 _watchdogCts?.Cancel(); // live frames confirmed: the DL-007 clock stops
-                SetState(EngineState.Streaming, streamDetail);
+                SetState(EngineState.Streaming, _sessionAppMode
+                    ? $"Streaming the {_sessionAppName} window to the goggles."
+                    : "Streaming the full screen to the goggles.");
                 Say("First live frame confirmed from the goggles — streaming.");
+                BringStreamedAppToFront();
             };
             // DL-007 (audit Finding 5): the no-live-frames watchdog
             // arms at the live takeover — the first moment live
             // frames can flow — exactly as the Mac arms its
             // 20-second watchdog, and not a moment earlier: the
-            // splash phase's own delays (bridge settle, the splash's
-            // 5-second hold, the ack gate) are deliberate and must
-            // not be raced by a clock.
-            _client.LiveTakeover += () => ArmLiveFramesWatchdog(thisClient, session, appMode, appName);
-            await _client.StartBridgeAsync(ct);
-            await _client.ConnectAsync(FfmpegSender.Width, FfmpegSender.Height, frameRate, ct);
+            // splash phase's own delays (bridge settle, the splash
+            // handover, the ack gate) are deliberate and must not be
+            // raced by a clock. The session id is read at fire time:
+            // a source switch bumps it, and the re-armed watchdog
+            // must belong to the switched session, not this Connect.
+            _client.LiveTakeover += () => ArmLiveFramesWatchdog(thisClient, _sessionId);
 
             var sender = new FfmpegSender(_tools);
             sender.Log += Say;
             _sender = sender;
             _samplePrimed = false; // fresh counters: re-prime at the first stats report
+            // Prove the capture and the encoder BEFORE the bridge
+            // starts (parity review item 3): the probes take seconds
+            // on a machine whose first candidates cannot encode,
+            // and spent after the bridge was up they were ~4.4 s of
+            // black in the goggles in front of the splash (field
+            // log, Dec 12, 2026). Spent here, they overlap the part
+            // of setup the goggles cannot show anything through
+            // anyway; the sender StartAsync below then launches the
+            // proven encoder directly, and the pump's splash covers
+            // its spin-up. A window pick that no longer resolves
+            // fails here, before anything is started on the goggles.
+            await sender.ProveEncoderAsync(appMode ? appName : "", frameRate);
+            await _client.StartBridgeAsync(ct);
+            await _client.ConnectAsync(FfmpegSender.Width, FfmpegSender.Height, frameRate, ct);
             _ffmpeg = await sender.StartAsync(appMode ? appName : "", frameRate);
             // The self-test inside StartAsync cannot see the connect
             // token, so a Stop or shutdown that landed during it is
@@ -384,6 +467,16 @@ public sealed class GogglesEngine
                 await TeardownSessionAsync();
                 Say("Connect stopped.");
             }
+            catch (WindowNotFoundException ex)
+            {
+                // The picked window is gone (parity review item 1):
+                // the exception's message IS the user-facing words —
+                // no "Something went wrong" wrapper, and never the
+                // encoder path's graphics-driver advice.
+                await TeardownSessionAsync();
+                SetState(EngineState.Failed, ex.Message);
+                Say("Connect stopped: " + ex.Message);
+            }
             catch (Exception ex)
             {
                 // A failed Connect tears down whatever it started
@@ -402,6 +495,139 @@ public sealed class GogglesEngine
             cts?.Dispose();
             _opLock.Release();
         }
+    }
+
+    /// <summary>
+    /// T13 (the Mac's activateStreamedAppIfNeeded, "Focus on
+    /// Connect", Dec 6, 2026): once a stream is LIVE (promotion),
+    /// bring the picked app to the front so the user does not have
+    /// to click into the sim by hand — an unfocused game pauses and
+    /// sends no frames, which was a standing cause of capture
+    /// starvation (UPD-04). Full-screen source: no-op. Runs on
+    /// every promotion, so a live source switch to an app window
+    /// foregrounds the new pick the same way. The words are the
+    /// Mac's, for both outcomes.
+    /// </summary>
+    private void BringStreamedAppToFront()
+    {
+        if (!_sessionAppMode) return;
+        var name = _sessionAppName.Trim();
+        if (name.Length == 0) return;
+        if (FfmpegSender.TryBringToFront(name))
+            Say($"Stream is live — brought {name} to the front so it has focus; no click into it needed.");
+        else
+            Say($"Stream is live, but {name} was not found among the running apps, so DayLink could not bring it to the front.");
+    }
+
+    /// <summary>
+    /// Live source switching — the Mac's applySourcePick
+    /// (GogglesLinkApp.swift, approved Dec 6, 2026; parity review
+    /// item 2). Called by the app layer whenever a source pick is
+    /// committed; it is a no-op in every state but Connecting and
+    /// Streaming, where:
+    ///   - the pick matches the running session's source (compared
+    ///     against the session fields — the session's truth, not
+    ///     the tiles) → the stream is left running, and the log
+    ///     says so;
+    ///   - the pick differs → ONLY the sender and pump restart, on
+    ///     the existing bridge connection: the mods, adb, the
+    ///     forward and the bridge process all stay up, and the new
+    ///     pump plays the switching card while the new capture
+    ///     spins up.
+    /// One deliberate difference from the Mac, in the user's favor:
+    /// the Mac interrupts the old stream first and relaunches; here
+    /// the new source is PROVEN first (FfmpegSender.ProveEncoderAsync,
+    /// on throwaway processes, while the current stream keeps
+    /// running), and a new source that cannot start — a window that
+    /// closed, an encoder that will not run — leaves the current
+    /// stream untouched instead of trading it for a failure. The
+    /// swap itself, once proven, follows the Mac: kill the old
+    /// sender, start the new one, same session otherwise.
+    /// </summary>
+    public async Task SwitchSourceAsync(bool appMode, string appName)
+    {
+        if (State is not (EngineState.Connecting or EngineState.Streaming)) return;
+        await _opLock.WaitAsync();
+        try
+        {
+            // Re-checked under the lock, like Connect: the state
+            // that made the caller ask may have ended while waiting.
+            if (State is not (EngineState.Connecting or EngineState.Streaming)) return;
+            var client = _client;
+            if (client == null || _ffmpeg == null || _pumpTask == null)
+            {
+                // Connecting, but no sender exists yet to restart
+                // (the encoder proof is still running): there is
+                // nothing to switch. The pick stands as the app's
+                // selection and applies at the next Connect.
+                Say("Source changed while starting — no stream is running yet to switch; the pick applies at the next Connect.");
+                return;
+            }
+            bool same = _sessionAppMode == appMode
+                && (!appMode || string.Equals(_sessionAppName.Trim(), appName.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (same)
+            {
+                Say("Source pick matches the source already streaming — the stream was left running.");
+                return;
+            }
+            Say($"Source changed while {(State == EngineState.Streaming ? "streaming" : "starting")} — restarting only the stream with the new source. The mods and adb stay on.");
+
+            var sender = new FfmpegSender(_tools);
+            sender.Log += Say;
+            try
+            {
+                await sender.ProveEncoderAsync(appMode ? appName : "", FrameRate);
+            }
+            catch (Exception ex)
+            {
+                Say($"Source switch not made: {ex.Message} The current stream was left running.");
+                return;
+            }
+
+            // The swap. Bumping the session id stands the old
+            // session's watchdog and dead-sender monitor down; the
+            // pump cancel and the sender kill end the old stream;
+            // the bridge, the client connection, the forward, the
+            // mods and the serial all carry over untouched.
+            int session = ++_sessionId;
+            _watchdogCts?.Cancel();
+            _pumpCts?.Cancel();
+            try { if (_ffmpeg is { HasExited: false }) _ffmpeg.Kill(entireProcessTree: true); } catch { }
+            var oldPump = _pumpTask;
+            _pumpTask = null;
+            _ffmpeg = null;
+            if (oldPump != null)
+            {
+                try { await Task.WhenAny(oldPump, Task.Delay(2000)); } catch { }
+            }
+            _sessionAppMode = appMode;
+            _sessionAppName = appName;
+            _sender = sender;
+            SetState(EngineState.Connecting, appMode
+                ? $"Switching to the {appName} window..."
+                : "Switching to the full screen...");
+            client.UseSwitchingSplash();
+            client.ResetLiveConfirmation();
+            _samplePrimed = false; // fresh counters on the new sender
+            _ffmpeg = await sender.StartAsync(appMode ? appName : "", FrameRate);
+            _pumpCts = new CancellationTokenSource();
+            _pumpTask = Task.Run(() => client.PumpAsync(_ffmpeg.StandardOutput.BaseStream, _pumpCts.Token));
+            _ = WatchSessionAsync(client, _ffmpeg, session);
+            if (State == EngineState.Connecting)
+                SetState(EngineState.Connecting, "Connected — waiting for the first live frame from the goggles...");
+            Say("Sender started. Waiting for live frames before calling this streaming.");
+        }
+        catch (Exception ex)
+        {
+            // A switch that fails after the old sender is down has
+            // no stream left to protect: fail the session plainly,
+            // in a state where Connect works again, rather than
+            // leaving a phantom Streaming behind.
+            await TeardownSessionAsync();
+            SetState(EngineState.Failed, "Something went wrong while switching the source: " + ex.Message);
+            Say("Error during source switch: " + ex.Message);
+        }
+        finally { _opLock.Release(); }
     }
 
     /// <summary>
@@ -460,7 +686,7 @@ public sealed class GogglesEngine
     /// Streaming cancels it (see the LiveFramesConfirmed handler);
     /// teardown cancels it too.
     /// </summary>
-    private void ArmLiveFramesWatchdog(EyepieceClient client, int session, bool appMode, string appName)
+    private void ArmLiveFramesWatchdog(EyepieceClient client, int session)
     {
         _watchdogCts?.Cancel();
         var cts = new CancellationTokenSource();
@@ -471,8 +697,11 @@ public sealed class GogglesEngine
             catch { return; } // disarmed: frames confirmed, or the session ended
             if (session != _sessionId || !ReferenceEquals(_client, client)) return;
             if (State != EngineState.Connecting) return;
-            var detail = appMode
-                ? $"Live video took over in the goggles, but no live frames were confirmed within 20 seconds, so the session was stopped (DL-007). If {appName} closed, minimized or paused itself, that's the likely cause. Tap Connect to try again."
+            // The source is read from the session fields at fire
+            // time, so a watchdog armed for a switched session names
+            // the source that session is actually running.
+            var detail = _sessionAppMode
+                ? $"Live video took over in the goggles, but no live frames were confirmed within 20 seconds, so the session was stopped (DL-007). If {_sessionAppName} closed, minimized or paused itself, that's the likely cause. Tap Connect to try again."
                 : "Live video took over in the goggles, but no live frames were confirmed within 20 seconds, so the session was stopped (DL-007). Check the cable, then tap Connect again.";
             await FailSessionAsync(session, detail,
                 "DL-007: no live frames within 20 seconds of the live takeover — stopping the session.");
