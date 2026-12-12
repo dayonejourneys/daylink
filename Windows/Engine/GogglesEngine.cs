@@ -29,6 +29,14 @@ public sealed class GogglesEngine
     private readonly ToolRunner _tools = new();
     private EyepieceClient? _client;
     private FfmpegSender? _sender;
+    // The encoder the most recent proof settled on, kept across
+    // sender instances for this app run and seeded into each new
+    // sender as a hint: a source switch then test-runs the known
+    // encoder first instead of re-probing the dead candidates
+    // ahead of it (the Dec 12, 2026 field log showed ~1.3 s of
+    // nvenc/amf failures in front of every switch). The hint is
+    // re-proven on the real capture every time — see FfmpegSender.
+    private string? _rememberedEncoder;
     private Process? _ffmpeg;
     private CancellationTokenSource? _pumpCts;
     private string? _serial;
@@ -420,6 +428,7 @@ public sealed class GogglesEngine
 
             var sender = new FfmpegSender(_tools);
             sender.Log += Say;
+            sender.SeedEncoderHint(_rememberedEncoder);
             _sender = sender;
             _samplePrimed = false; // fresh counters: re-prime at the first stats report
             // Prove the capture and the encoder BEFORE the bridge
@@ -433,7 +442,7 @@ public sealed class GogglesEngine
             // proven encoder directly, and the pump's splash covers
             // its spin-up. A window pick that no longer resolves
             // fails here, before anything is started on the goggles.
-            await sender.ProveEncoderAsync(appMode ? appName : "", frameRate);
+            _rememberedEncoder = await sender.ProveEncoderAsync(appMode ? appName : "", frameRate);
             await _client.StartBridgeAsync(ct);
             await _client.ConnectAsync(FfmpegSender.Width, FfmpegSender.Height, frameRate, ct);
             _ffmpeg = await sender.StartAsync(appMode ? appName : "", frameRate);
@@ -574,9 +583,10 @@ public sealed class GogglesEngine
 
             var sender = new FfmpegSender(_tools);
             sender.Log += Say;
+            sender.SeedEncoderHint(_rememberedEncoder);
             try
             {
-                await sender.ProveEncoderAsync(appMode ? appName : "", FrameRate);
+                _rememberedEncoder = await sender.ProveEncoderAsync(appMode ? appName : "", FrameRate);
             }
             catch (Exception ex)
             {
