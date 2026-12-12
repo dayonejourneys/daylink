@@ -10,6 +10,14 @@ namespace DayLink.WinUI;
 /// carrying the startup armor from FLUENT-EVALUATION.md section 5, in
 /// this order:
 ///
+///   0. The goggles-connection setup modes (--driver-setup and its
+///      --driver-check / --driver-remove siblings, DriverSetupMode)
+///      claim the process before anything else — before the mutex
+///      (the running app holds it, and the app's elevated relaunch
+///      of itself must not be turned away by it), before the
+///      session log, before WinUI. A claimed process does the
+///      mode's work and exits with the mode's code; no window
+///      ever opens.
 ///   1. The single-instance Mutex — the same pattern as the shipping
 ///      WinForms app (field, Dec 4, 2026). The shell builds use their
 ///      own mutex name so they can be field-tested beside the shipping
@@ -43,12 +51,19 @@ public static class Program
     internal static SessionLog? SessionLog { get; private set; }
 
     [STAThread]
-    public static void Main(string[] args)
+    public static int Main(string[] args)
     {
+        // Step 0 (see the class comment): a driver-setup mode
+        // claims this process outright and returns its own code.
+        if (DriverSetupMode.TryRun(args, out int driverExit))
+        {
+            return driverExit;
+        }
+
         using var singleInstance = new Mutex(true, "DayLink.WinUIRound2.SingleInstance", out bool createdNew);
         if (!createdNew)
         {
-            return;
+            return 0;
         }
 
         SessionLog? log = null;
@@ -85,5 +100,6 @@ public static class Program
             SynchronizationContext.SetSynchronizationContext(context);
             _ = new App();
         });
+        return 0;
     }
 }
