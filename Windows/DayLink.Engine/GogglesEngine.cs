@@ -298,7 +298,18 @@ public sealed class GogglesEngine
             if (!modsRunning)
             {
                 SetState(EngineState.StartingMods, "Starting the natartos mods on the goggles...");
-                var (code, stdout, stderr) = await _tools.RunAsync("toolya", "natartos start", timeoutMs: 60000, ct: ct);
+                // Same env pin as the install above (Dec 12, 2026):
+                // without NATARTOS_ADB_HOST, toolya's start falls back
+                // to direct USB on the re-enumerated post-enable
+                // device and is refused ("Access denied") on Windows,
+                // where that interface has no WinUSB binding. Riding
+                // the adb server this Connect already used works.
+                var startEnv = new Dictionary<string, string>
+                {
+                    ["NATARTOS_ADB_HOST"] = "127.0.0.1:5037",
+                    ["NATARTOS_ADB_SERIAL"] = _serial!,
+                };
+                var (code, stdout, stderr) = await _tools.RunAsync("toolya", "natartos start", timeoutMs: 60000, ct: ct, env: startEnv);
                 foreach (var line in (stdout + stderr).Split('\n', StringSplitOptions.RemoveEmptyEntries)) Say(line.Trim());
                 if (code != 0)
                 {
