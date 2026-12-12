@@ -216,7 +216,7 @@ public sealed class MainForm : Form
         _warning.Visible = false;
         var warningText = new Label
         {
-            Text = "⚠  The goggles bridge reported no decoder. Stop, use Disconnect & Reboot (About → Troubleshooting), then Connect again so everything starts fresh.",
+            Text = "⚠  The goggles have no display surface yet (fb_shared missing). Disconnect & Reboot (About → Troubleshooting), then Connect again, usually clears it.",
             ForeColor = Warn, BackColor = Card, Dock = DockStyle.Fill,
         };
         _warning.Controls.Add(warningText);
@@ -252,7 +252,7 @@ public sealed class MainForm : Form
         });
 
         RefreshUi();
-        if (BetaExpired) FormLog("This beta build ended on January 1, 2027. Get the current version at https://getdaylink.com");
+        if (BetaExpired) FormLog("Beta build expired: this beta ended on January 1, 2027. Get the current version at https://getdaylink.com");
         LoadSettings();
         EnsureAnalyticsId();
         GaEvent("app_launch");
@@ -794,7 +794,12 @@ public sealed class MainForm : Form
         _connect.Location = new Point(12, 214);
         _connect.Click += async (_, _) =>
         {
-            if (BetaExpired) { ApplyBetaEnded(); return; }
+            if (BetaExpired)
+            {
+                ApplyBetaEnded();
+                FormLog("Connect blocked: this beta build ended on January 1, 2027.");
+                return;
+            }
             await _engine.ConnectAsync(_appMode, SelectedAppName(), SelectedFps());
         };
         p.Controls.Add(_connect);
@@ -1077,13 +1082,20 @@ public sealed class MainForm : Form
     // One-glance support summary for the Copy diagnostics button: the
     // session header facts (version, firmware, settings) plus the last
     // stats — the same composition as the Mac app's Copy diagnostics.
+    // L7: the composed text goes through the engine's redaction
+    // before it reaches the clipboard (home path → "~", serial →
+    // "goggles-…XY"), and the session ID line (L6) ties the paste
+    // to its session log — the Mac's §12 rule, same as the WinUI.
     private string DiagnosticsText() =>
-        $"DayLink {VersionText()} {Edition} · {Environment.OSVersion.VersionString}\r\n" +
-        $"Goggles firmware: {_engine.Firmware ?? "not detected yet"} · Serial: {_engine.Serial ?? "-"}\r\n" +
-        $"Settings: source {(_appMode ? $"app window ({SelectedAppName()})" : "full screen")}, {SelectedFps()} fps, {SelectedFps() * 2 / 5} Mbit/s, display {_displayHz} Hz\r\n" +
-        $"Last stats: shown {_statShown.Text}, unique {_statUnique.Text}, round trip {_statRtt.Text}, decode {_statDecode.Text}, queue {_statQueue.Text}\r\n" +
-        $"Update: {(_updateVersion != null ? $"DayLink {_updateVersion} available" : "none seen at last check")}\r\n" +
-        $"Session log: {_sessionLog.FilePath}";
+        SessionLog.RedactForExport(
+            $"DayLink {VersionText()} {Edition} · {Environment.OSVersion.VersionString}\r\n" +
+            $"Goggles firmware: {_engine.Firmware ?? "not detected yet"} · Serial: {_engine.Serial ?? "-"}\r\n" +
+            $"Settings: source {(_appMode ? $"app window ({SelectedAppName()})" : "full screen")}, {SelectedFps()} fps, {SelectedFps() * 2 / 5} Mbit/s, display {_displayHz} Hz\r\n" +
+            $"Last stats: shown {_statShown.Text}, unique {_statUnique.Text}, round trip {_statRtt.Text}, decode {_statDecode.Text}, queue {_statQueue.Text}\r\n" +
+            $"Update: {(_updateVersion != null ? $"DayLink {_updateVersion} available" : "none seen at last check")}\r\n" +
+            $"Session: {_sessionLog.SessionId}\r\n" +
+            $"Session log: {_sessionLog.FilePath}",
+            _engine.Serial);
 
     // Speak up when App Window mode names a sim that is not running, instead
     // of letting Connect fail quietly. Uses the most recent scan.
@@ -1395,11 +1407,13 @@ public sealed class MainForm : Form
     // again, so a window left open across the cutoff cannot start a
     // new stream; a stream already running is left to finish.
     private static readonly DateTime BetaEnd = new(2027, 1, 1);
-    private static bool BetaExpired => DateTime.Now >= BetaEnd;
+    // A5: the Mac's edition guard (dayLinkBetaExpired) — the
+    // cutoff applies to Preview builds only.
+    private static bool BetaExpired => Edition == "Preview" && DateTime.Now >= BetaEnd;
 
     private void ApplyBetaEnded()
     {
-        _heroTitle.Text = "This beta build has ended.";
+        _heroTitle.Text = "This beta build has ended. Get the current version at getdaylink.com.";
         _updateUrl = "https://getdaylink.com";
         _updateBanner.Text = "The DayLink beta ended on January 1, 2027 — get the current version at getdaylink.com";
         // The ended banner takes the gold treatment (SPEC §6): the
@@ -1465,13 +1479,24 @@ public sealed class MainForm : Form
         if (_prevState == EngineState.Rebooting && s == EngineState.Disconnected) _sessionLive = false;
         _prevState = s;
 
+        // S2: the Mac's seven pill words (LinkStatus in
+        // GogglesLinkApp.swift) mapped from the engine's eight
+        // states — the Mac reads .connecting through the adb and
+        // mods phases ("Checking whether the goggles are in adb
+        // mode", "Found your goggles — continuing setup"), flips
+        // to .needReplug only for the wait-for-the-goggles step,
+        // and sets .starting when the stream itself launches.
         _pillText.Text = s switch
         {
-            EngineState.Streaming => "Streaming",
             EngineState.Disconnected => "Disconnected",
-            EngineState.Failed => "Needs attention",
+            EngineState.EnablingAdb => "Connecting",
+            EngineState.WaitingReplug => "Replug USB",
+            EngineState.StartingMods => "Connecting",
+            EngineState.Connecting => "Starting stream",
+            EngineState.Streaming => "Streaming",
             EngineState.Rebooting => "Rebooting",
-            _ => "Working",
+            EngineState.Failed => "Needs attention",
+            _ => "…",
         };
         // Status colors are the spec's functional set (§2.5, §6):
         // streaming green (the website's own), failed the site's bad
@@ -1515,6 +1540,11 @@ public sealed class MainForm : Form
         _connect.Enabled = (s is EngineState.Disconnected or EngineState.Failed)
             && (!_appMode || SelectedAppName().Length > 0);
         _stop.Enabled = s == EngineState.Streaming || busy;
+        // P7: the frame-rate choice is read at Connect and must
+        // not move mid-flight — the Mac's picker disables while
+        // the stream is starting or streaming, and nowhere else.
+        _fps60.Enabled = _fps100.Enabled = _fps120.Enabled =
+            s is not (EngineState.Connecting or EngineState.Streaming);
         if (BetaExpired) ApplyBetaEnded();
         UpdateAwakeHold();
     }
