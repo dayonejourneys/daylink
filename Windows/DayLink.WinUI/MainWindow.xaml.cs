@@ -640,7 +640,7 @@ public sealed partial class MainWindow : Window
     }
 
     private void UpdateAppTileSubtitle()
-        => AppTileSubtitle.Text = _appName.Length > 0 ? _appName : "Send one app, like a sim";
+        => AppTileSubtitle.Text = _appName.Length > 0 ? _appName : "Choose window";
 
     private void UpdateSimHint()
     {
