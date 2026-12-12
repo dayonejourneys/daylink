@@ -1,6 +1,25 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace DayLink.Windows.Engine;
+
+/// <summary>
+/// The window-capture failure, kept apart from encoder failure
+/// (parity review, Dec 12, 2026, item 1): a picked window that has
+/// closed or changed its name is not a graphics-driver problem, and
+/// the session must say so. Thrown by FfmpegSender before any
+/// encoder is tried (the pick no longer resolves to a live window)
+/// or from the candidate loop (ffmpeg itself reported the window
+/// missing mid-start). The message is user-facing: GogglesEngine
+/// lands it on Failed verbatim.
+/// </summary>
+public sealed class WindowNotFoundException : Exception
+{
+    public WindowNotFoundException(string pickedName)
+        : base($"The window for \"{pickedName}\" could not be found — it may have closed or changed its name. Pick the window again, then tap Connect.")
+    {
+    }
+}
 
 /// <summary>
 /// Builds and runs the ffmpeg sender: Windows capture -> scale/pad to
@@ -19,6 +38,23 @@ namespace DayLink.Windows.Engine;
 /// frame counter actually advances. An encoder can sit in ffmpeg's
 /// list while its driver cannot encode at all, so list presence
 /// alone is never trusted.
+///
+/// The proof can run ahead of the stream (ProveEncoderAsync, which
+/// GogglesEngine calls before the bridge starts, so the goggles'
+/// splash is never stuck behind encoder probes — parity review
+/// item 3): it test-runs the candidates on throwaway processes and
+/// remembers only the winner, and the StartAsync that follows on
+/// the same instance launches that encoder directly. A fresh
+/// sender instance proves again from the top, so the "remember
+/// nothing across Connects" rule below is unchanged.
+///
+/// The app-window pick is an app identity, not a frozen title
+/// string (parity review item 1, the Mac's sckwin rule): before any
+/// candidate starts, the pick is resolved against the live window
+/// list — forgiving match, largest window wins — to the exact
+/// current title gdigrab's FindWindow semantics require, and a pick
+/// that no longer resolves fails as WindowNotFoundException, never
+/// as an encoder failure.
 /// </summary>
 public sealed class FfmpegSender
 {
@@ -51,6 +87,15 @@ public sealed class FfmpegSender
     // a candidate counts as working only when the counter advances.
     private long _framesEncoded;
     public long FramesEncoded => Interlocked.Read(ref _framesEncoded);
+    // Set by the stderr loop when ffmpeg reports the capture window
+    // itself missing ("Can't find window"): the candidate loop
+    // reads it after a failed proof and fails the whole start as a
+    // window failure instead of cycling the remaining encoders into
+    // the graphics-driver message (parity review item 1).
+    private volatile bool _windowMissing;
+    // The encoder ProveEncoderAsync proved on this instance, if
+    // any: StartAsync launches it directly, without re-testing.
+    private string? _provenEncoder;
     // True once at least one complete progress block has been parsed;
     // before that, Unique is unavailable rather than guessed.
     public bool HasDupData => _hasDupData;
@@ -130,6 +175,123 @@ public sealed class FfmpegSender
         _inProgressBlock = false;
         _pendingDup = null;
         _pendingDrop = null;
+        _windowMissing = false;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out WindowRect rect);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    private const int SwShow = 5;
+    private const int SwRestore = 9;
+
+    private struct WindowRect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    /// <summary>
+    /// Resolves a committed app pick to the exact, current title of
+    /// the window gdigrab must be handed. gdigrab resolves title=
+    /// with Win32 FindWindow: the complete, exact, case-sensitive
+    /// title of a top-level window, or capture aborts. The pick, by
+    /// contrast, names the app — the Mac's sckwin matches it
+    /// substring, case-insensitive, against the app name or the
+    /// window title and takes the largest window (sckwin/main.swift).
+    /// This is the Windows shape of that rule, over the process
+    /// table's main windows: an exact title match first, then a
+    /// substring match either way (a title that drifted by a suffix
+    /// since the pick still finds its window), then the process
+    /// name; the largest window wins inside a tier. The winner's
+    /// CURRENT title is what comes back, so drift between pick and
+    /// Connect heals itself. Null when nothing matches — the caller
+    /// fails the start as a window failure, honestly.
+    /// </summary>
+    private static string? ResolveWindowTitle(string pick) => ResolveWindow(pick)?.Title;
+
+    /// <summary>
+    /// The resolution behind ResolveWindowTitle, with the winning
+    /// window's handle kept: the same scan and the same tiers, so
+    /// the window the capture resolved is the window any other
+    /// consumer (T13's bring-to-front) acts on.
+    /// </summary>
+    private static (string Title, IntPtr Handle)? ResolveWindow(string pick)
+    {
+        var candidates = new List<(string Title, IntPtr Handle, long Area, int Tier)>();
+        foreach (var p in Process.GetProcesses())
+        {
+            try
+            {
+                if (p.MainWindowHandle == IntPtr.Zero) continue;
+                string title = p.MainWindowTitle?.Trim() ?? "";
+                if (title.Length == 0) continue;
+                int tier;
+                if (string.Equals(title, pick, StringComparison.OrdinalIgnoreCase)) tier = 0;
+                else if (title.Contains(pick, StringComparison.OrdinalIgnoreCase)
+                         || pick.Contains(title, StringComparison.OrdinalIgnoreCase)) tier = 1;
+                else if (string.Equals(p.ProcessName, pick, StringComparison.OrdinalIgnoreCase)
+                         || p.ProcessName.Contains(pick, StringComparison.OrdinalIgnoreCase)) tier = 2;
+                else continue;
+                long area = 0;
+                if (GetWindowRect(p.MainWindowHandle, out var r))
+                    area = (long)(r.Right - r.Left) * (r.Bottom - r.Top);
+                candidates.Add((title, p.MainWindowHandle, area, tier));
+            }
+            catch { /* a process exiting mid-scan is not an error */ }
+        }
+        if (candidates.Count == 0) return null;
+        var winner = candidates.OrderBy(c => c.Tier).ThenByDescending(c => c.Area).First();
+        return (winner.Title, winner.Handle);
+    }
+
+    /// <summary>
+    /// T13: bring the picked app's window to the front — the
+    /// Windows shape of the Mac's NSRunningApplication.activate()
+    /// at promotion. The window is the same one the capture
+    /// resolution picks (same scan, same tiers). A minimized
+    /// window is restored first. SetForegroundWindow is the
+    /// strongest standard request a process can make; Windows may
+    /// still refuse a background process's request under its
+    /// foreground lock, in which case the app's taskbar button
+    /// flashes — the attempt is made either way, and false is
+    /// returned only when the pick no longer resolves at all.
+    /// </summary>
+    public static bool TryBringToFront(string pick)
+    {
+        if (ResolveWindow(pick) is not { } window || window.Handle == IntPtr.Zero) return false;
+        ShowWindow(window.Handle, IsIconic(window.Handle) ? SwRestore : SwShow);
+        SetForegroundWindow(window.Handle);
+        return true;
+    }
+
+    /// <summary>
+    /// The capture input for one sender run: empty for the desktop,
+    /// else the picked app's resolved current title. Logs the chosen
+    /// source — until now neither the engine nor the sender ever
+    /// logged it, so a session log could not show which source a
+    /// session actually ran (parity review item 1).
+    /// </summary>
+    private string ResolveCaptureInput(string appName)
+    {
+        if (string.IsNullOrWhiteSpace(appName))
+        {
+            Log?.Invoke("Capture source: full screen (desktop).");
+            return "";
+        }
+        string? resolved = ResolveWindowTitle(appName);
+        if (resolved == null) throw new WindowNotFoundException(appName);
+        Log?.Invoke(string.Equals(resolved, appName, StringComparison.Ordinal)
+            ? $"Capture source: app window \"{resolved}\"."
+            : $"Capture source: app window \"{resolved}\" (picked as \"{appName}\").");
+        return resolved;
     }
 
     private static string[] EncoderArgs(string encoder, int kbit, int gop) => encoder switch
@@ -153,19 +315,68 @@ public sealed class FfmpegSender
     /// first, inside this one Connect — the caller sees either a
     /// working sender or one clear failure, never a stream that
     /// silently produces nothing. Nothing about the outcome is
-    /// remembered: the next Connect tests again from the top, because
-    /// drivers and GPUs change and a stale answer could strand a
-    /// machine on the slow encoder (or a broken one) for good.
+    /// remembered across Connects: the next Connect tests again from
+    /// the top, because drivers and GPUs change and a stale answer
+    /// could strand a machine on the slow encoder (or a broken one)
+    /// for good. When ProveEncoderAsync already proved an encoder on
+    /// this instance (the Connect flow proves before the bridge
+    /// starts), that encoder is launched directly.
     /// </summary>
     public async Task<Process> StartAsync(string appName, int fps)
     {
+        if (_provenEncoder is { } proven)
+        {
+            string input = ResolveCaptureInput(appName);
+            ResetCounters();
+            var p = await StartWithEncoderAsync(input, fps, proven);
+            Log?.Invoke($"Encoder: {proven}, {KbitFor(fps, proven)} kbit/s, GOP {fps * 2}.");
+            return p;
+        }
+        var (_, process) = await RunCandidatesAsync(appName, fps, keepWinner: true);
+        return process!;
+    }
+
+    /// <summary>
+    /// The encoder proof, run ahead of the stream: the same
+    /// candidate loop as StartAsync, on throwaway processes, keeping
+    /// only the winner's name. GogglesEngine calls this BEFORE the
+    /// bridge starts, so the probes' seconds are spent while the
+    /// goggles cannot show anything anyway — not in front of the
+    /// splash, where the field log showed them as ~4.4 s of black
+    /// (parity review item 3). Throws WindowNotFoundException when
+    /// the pick no longer resolves or ffmpeg reports the window
+    /// missing, and the graphics-driver InvalidOperationException
+    /// when no candidate can encode.
+    /// </summary>
+    public async Task<string> ProveEncoderAsync(string appName, int fps)
+    {
+        var (encoder, _) = await RunCandidatesAsync(appName, fps, keepWinner: false);
+        _provenEncoder = encoder;
+        Log?.Invoke($"Encoder proven for this capture: {encoder}.");
+        return encoder;
+    }
+
+    /// <summary>
+    /// The candidate loop both entry points share. Resolves the
+    /// capture input once, then test-runs each candidate encoder on
+    /// it, best first. With keepWinner the first moving candidate's
+    /// process is returned alive; without it the winner is killed
+    /// like the losers and only its name comes back. A capture-side
+    /// failure — the pick no longer resolves, or ffmpeg's own
+    /// "Can't find window" — aborts the loop at once as a
+    /// WindowNotFoundException: cycling more encoders at a missing
+    /// window only ever produced the wrong diagnosis.
+    /// </summary>
+    private async Task<(string Encoder, Process? Process)> RunCandidatesAsync(string appName, int fps, bool keepWinner)
+    {
+        string input = ResolveCaptureInput(appName);
         foreach (var encoder in await PickCandidatesAsync())
         {
             ResetCounters();
             Process p;
             try
             {
-                p = await StartWithEncoderAsync(appName, fps, encoder);
+                p = await StartWithEncoderAsync(input, fps, encoder);
             }
             catch (Exception ex)
             {
@@ -185,10 +396,19 @@ public sealed class FfmpegSender
             drainCts.Cancel();
             await Task.WhenAny(drain, Task.Delay(2000));
             drainCts.Dispose();
+            if (_windowMissing)
+            {
+                try { if (!p.HasExited) p.Kill(); } catch { }
+                p.Dispose();
+                throw new WindowNotFoundException(appName.Length > 0 ? appName : input);
+            }
             if (moving)
             {
                 Log?.Invoke($"Encoder: {encoder}, {KbitFor(fps, encoder)} kbit/s, GOP {fps * 2}.");
-                return p;
+                if (keepWinner) return (encoder, p);
+                try { if (!p.HasExited) p.Kill(); } catch { }
+                p.Dispose();
+                return (encoder, null);
             }
             Log?.Invoke($"Encoder {encoder} produced no frames. Trying the next one.");
             try { if (!p.HasExited) p.Kill(); } catch { }
@@ -200,11 +420,12 @@ public sealed class FfmpegSender
 
     /// <summary>
     /// Launches ffmpeg with one named encoder. appName empty = full
-    /// desktop; otherwise capture the window whose title matches.
-    /// NOTE (test phase): gdigrab title matching is literal; verify
-    /// against the sim's real window title (Uncrashed, Liftoff), and
-    /// evaluate ddagrab (GPU capture) once a test PC exists — gdigrab
-    /// is the proven path but copies frames through the CPU.
+    /// desktop; otherwise the RESOLVED window title (ResolveCaptureInput
+    /// has already turned the pick into the exact current title
+    /// gdigrab's literal FindWindow match requires).
+    /// NOTE (test phase): evaluate ddagrab (GPU capture) once a test
+    /// PC exists — gdigrab is the proven path but copies frames
+    /// through the CPU.
     /// </summary>
     private async Task<Process> StartWithEncoderAsync(string appName, int fps, string encoder)
     {
@@ -259,7 +480,14 @@ public sealed class FfmpegSender
         {
             string? line;
             while ((line = await p.StandardError.ReadLineAsync()) != null)
+            {
+                // gdigrab's own verdict on a missing capture window:
+                // noted on the side (the candidate loop reads it)
+                // and still forwarded to the log like any error.
+                if (line.Contains("Can't find window", StringComparison.OrdinalIgnoreCase))
+                    _windowMissing = true;
                 if (line.Length > 0 && !ConsumeProgressLine(line)) Log?.Invoke("ffmpeg: " + line.Trim());
+            }
         });
         return p;
     }
