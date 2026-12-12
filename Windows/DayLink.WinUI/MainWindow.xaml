@@ -20,8 +20,12 @@
   results show in the headline and pill, never by auto-expanding.
   Round 3 adds the window picker: tapping the App Window tile opens
   the app chooser as a ContentDialog (built in the code-behind,
-  carrying the Mac picker's select-then-OK rules). The About dialog
-  is still to come.
+  carrying the Mac picker's select-then-OK rules). Round 4 adds the
+  Connect setup card to the status card (the Mac's setup
+  presentation: logo, progress bar stepped by the setup phases,
+  replacing the card's ordinary rows while a Connect is in setup)
+  and wires the source tiles and the chooser's commits to the
+  engine's live source switch. The About dialog is still to come.
 -->
 <Window
     x:Class="DayLink.WinUI.MainWindow"
@@ -143,16 +147,16 @@
         <Grid x:Name="BannerRow" Grid.Row="1" Visibility="Collapsed">
             <StackPanel Margin="0,0,0,-8">
                 <muxc:InfoBar x:Name="WarningBanner" IsOpen="False" IsClosable="False" Severity="Warning" Margin="0,0,0,8"
-                              Message="The goggles-side streaming parts did not answer. The stream may still work — if the picture never appears, tap Stop, unplug the goggles for ten seconds, then Connect again." />
+                              Message="The goggles have no display surface yet (fb_shared missing). Disconnect &amp; Reboot (About → Troubleshooting), then Connect again, usually clears it." />
                 <muxc:InfoBar x:Name="UpdateBanner" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,8">
                     <muxc:InfoBar.ActionButton>
                         <HyperlinkButton Content="Get the update" Click="OnUpdateBannerAction" />
                     </muxc:InfoBar.ActionButton>
                 </muxc:InfoBar>
                 <muxc:InfoBar x:Name="BetaBanner" IsOpen="False" IsClosable="False" Severity="Error" Margin="0,0,0,8"
-                              Message="The DayLink beta ended on January 1, 2027 — get the current version at getdaylink.com">
+                              Message="This beta build ended on January 1, 2027.">
                     <muxc:InfoBar.ActionButton>
-                        <HyperlinkButton Content="getdaylink.com" Click="OnUpdateBannerAction" />
+                        <HyperlinkButton Content="Get the current version" Click="OnUpdateBannerAction" />
                     </muxc:InfoBar.ActionButton>
                 </muxc:InfoBar>
             </StackPanel>
@@ -171,9 +175,10 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <Grid Grid.Row="0">
+                <Grid x:Name="StatusHeadlineGrid" Grid.Row="0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -206,7 +211,7 @@
                             Click="OnRecheckClicked" />
                 </Grid>
 
-                <Border Grid.Row="1" Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Border x:Name="StatusDivider" Grid.Row="1" Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" />
 
                 <muxc:Expander x:Name="ChecksExpander" Grid.Row="2" IsExpanded="False"
                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
@@ -293,6 +298,32 @@
                         </Grid>
                     </StackPanel>
                 </muxc:Expander>
+
+                <!-- The Connect setup card (Round 4; the Mac's
+                     connectSetupView, Dec 8, 2026 — parity review
+                     item 3): while a Connect is in its setup phases
+                     this panel replaces the card's ordinary rows
+                     (headline, divider, checks — UpdateSetupCard in
+                     the code-behind collapses them): the logo,
+                     "Setting up your goggles", a progress bar
+                     stepped by the engine's real setup states, the
+                     current phase as the caption, and the one
+                     instruction that matters during setup. The
+                     ordinary content returns on any terminal state.
+                     The Mac tints its bar gold; so does this one. -->
+                <StackPanel x:Name="SetupPanel" Grid.Row="3" Spacing="8" Visibility="Collapsed">
+                    <Image x:Name="SetupLogoImage" Height="48" Stretch="Uniform" HorizontalAlignment="Center" />
+                    <TextBlock Text="Setting up your goggles" HorizontalAlignment="Center"
+                               Style="{ThemeResource SubtitleTextBlockStyle}" />
+                    <ProgressBar x:Name="SetupProgressBar" Minimum="0" Maximum="1" Value="0"
+                                 Foreground="{StaticResource BrandGoldBrush}" />
+                    <TextBlock x:Name="SetupPhaseText" HorizontalAlignment="Center" TextWrapping="Wrap"
+                               Style="{ThemeResource BodyTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Text="Keep the goggles plugged in and powered on." HorizontalAlignment="Center"
+                               Style="{ThemeResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                </StackPanel>
             </Grid>
         </Border>
 
