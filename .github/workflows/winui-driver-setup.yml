@@ -11,7 +11,10 @@ name: WinUI Driver Setup
 # Inf2Cat catalog, self-signed on the runner, public cert exported)
 # and folded into the publish output at engine\driver\, so the
 # downloaded win-x64 artifact is the complete payload the DriverTest
-# NSIS packages on the Linux VM.
+# NSIS packages on the Linux VM. Inf2Cat.exe ships with the WDK,
+# not the SDK, and the windows-latest image has no WDK (the first
+# run died on exactly that), so the win-x64 job fetches it from
+# Microsoft's pinned WDK NuGet package before the signing step.
 #
 # The win-arm64 job stays a plain publish, exactly like Round 3's:
 # the driver trio (INF + catalog + cert) is architecture-neutral -
@@ -88,6 +91,32 @@ jobs:
             if (-not (Test-Path "$publish/$required")) { throw "missing $required in $publish - the build would crash at startup or silently lose its font" }
           }
 
+      - name: Fetch Inf2Cat from the WDK NuGet package (win-x64 only)
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          # Inf2Cat.exe ships with the WDK, not the Windows SDK,
+          # and the windows-latest image carries no WDK - the first
+          # driver run failed in the signing step for exactly that
+          # reason. Microsoft publishes the WDK as the NuGet package
+          # Microsoft.Windows.WDK.x64; this step pins version
+          # 10.0.26100.6584 (verified against nuget.org on
+          # Dec 12, 2026: the package contains Inf2Cat at
+          # c/bin/10.0.26100.0/x86/Inf2Cat.exe - x86-only in the
+          # WDK, which is fine: it runs under WoW64 and catalogs
+          # for 10_X64/10_ARM64. The package contains NO
+          # signtool.exe; signtool keeps coming from the runner's
+          # Windows SDK through the script's fallback search,
+          # because the script checks -SdkBinDir per tool.) A
+          # .nupkg is a zip, so built-in pwsh cmdlets are all this
+          # needs - no extra tooling on the runner.
+          $archive = Join-Path $PWD 'wdk.nupkg.zip'
+          Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/microsoft.windows.wdk.x64/10.0.26100.6584/microsoft.windows.wdk.x64.10.0.26100.6584.nupkg' -OutFile $archive
+          Expand-Archive $archive -DestinationPath "$PWD/wdk-nuget" -Force
+          $inf2cat = "$PWD/wdk-nuget/c/bin/10.0.26100.0/x86/Inf2Cat.exe"
+          if (-not (Test-Path $inf2cat)) { throw "Inf2Cat.exe missing after the WDK NuGet extract: $inf2cat" }
+          Write-Host "Inf2Cat ready at $inf2cat"
+
       - name: Build the signed driver package (win-x64 only)
         if: matrix.rid == 'win-x64'
         shell: pwsh
@@ -97,8 +126,11 @@ jobs:
           # error, signtool error), which fails this step with the
           # script's own output in the log - never let it degrade to
           # a warning: a payload without a valid signed catalog is a
-          # broken build, not a partial success.
-          & Windows/DayLink.WinUI/driver/build-driver-package.ps1 -OutputDir "$PWD/driver-package"
+          # broken build, not a partial success. -SdkBinDir points
+          # at the WDK NuGet extract above (it holds Inf2Cat.exe);
+          # signtool.exe is not in that folder, so the script's
+          # per-tool fallback finds it in the runner's Windows SDK.
+          & Windows/DayLink.WinUI/driver/build-driver-package.ps1 -OutputDir "$PWD/driver-package" -SdkBinDir "$PWD/wdk-nuget/c/bin/10.0.26100.0/x86"
           Get-ChildItem driver-package | Select-Object Name, Length
 
       - name: Fold the driver trio into the publish output (win-x64 only)
