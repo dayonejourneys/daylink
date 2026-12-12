@@ -122,7 +122,11 @@ Remove-Item (Join-Path $OutputDir 'DayLinkDriverCert.cer') -ErrorAction Silently
 
 $inf2cat = Find-SdkTool 'Inf2Cat.exe'
 Write-Host "Building the catalog with $inf2cat ..."
-& $inf2cat /driver:"$OutputDir" /os:10_X64,10_ARM64
+# Inf2Cat has no generic "10_ARM64" identifier - the plain Windows 10
+# row of its /os table is x86/x64 only, and every ARM64 identifier is
+# release-specific. 10_VB_ARM64 is the broadest one (Windows 10
+# 2004/20H2/21H1/21H2/22H2 on ARM64); it pairs with the generic 10_X64.
+& $inf2cat /driver:"$OutputDir" /os:10_X64,10_VB_ARM64
 if ($LASTEXITCODE -ne 0) { throw "Inf2Cat failed with exit code $LASTEXITCODE." }
 $catPath = Join-Path $OutputDir 'DayLinkGoggles.cat'
 if (-not (Test-Path $catPath)) { throw "Inf2Cat reported success but $catPath is missing." }
