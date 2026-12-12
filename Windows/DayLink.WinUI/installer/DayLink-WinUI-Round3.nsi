@@ -43,7 +43,7 @@ InstallDir "$LOCALAPPDATA\DayLink-WinUI-Round3"
 RequestExecutionLevel user
 BrandingText "DayOneJourneys"
 
-SetCompressor /SOLID lzma
+SetCompressor lzma
 SetCompressorDictSize 8
 
 VIProductVersion "0.9.0.0"
