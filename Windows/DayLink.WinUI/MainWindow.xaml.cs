@@ -13,6 +13,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.ApplicationModel.DataTransfer;
@@ -70,6 +71,20 @@ namespace DayLink.WinUI;
 /// The app is pinned dark in App.xaml (Brock, Dec 11, 2026), so the
 /// stock frame and every control render dark regardless of the
 /// Windows theme.
+///
+/// Round 3, the picker half (Brock's field report, Dec 12, 2026):
+/// tapping the App Window tile now opens the app chooser, as on
+/// the Mac — a ContentDialog carrying the Mac picker's rules
+/// (select-then-OK: a tap selects a pending pick, OK commits,
+/// Cancel discards, Return = OK, Escape = Cancel, double-click a
+/// row commits it, the list refreshes every second so a quit app
+/// disappears, and a vanished pending pick falls back to the
+/// committed pick or disables OK). Only the Mac's BEHAVIOR was
+/// ported: the dialog follows this app's pinned dark Fluent theme,
+/// not the Mac sheet's light palette. The same round retires the
+/// P5 divergence at Brock's word: Full Screen is the source at
+/// every launch, as on the Mac — the saved mode is no longer
+/// restored (a saved app pick still is, as a candidate).
 /// </summary>
 public sealed partial class MainWindow : Window
 {
@@ -106,6 +121,7 @@ public sealed partial class MainWindow : Window
     private bool _shutdownStarted;
     private bool _appMode;
     private string _appName = "";
+    private bool _pickerOpen;
     private List<AppWindowInfo> _detectedApps = new();
     private int _displayHz;
     private string _analyticsId = "";
@@ -579,18 +595,38 @@ public sealed partial class MainWindow : Window
     {
         if (!_uiReady) return;
         SetAppMode(true);
+        OpenAppPicker();
     }
 
     /// <summary>
-    /// The WinForms SetAppMode, with the Round 2 derivation for the
-    /// missing picker: in the WinForms app, choosing App Window opens
-    /// the picker (Round 3 here); until a pick is committed there is
-    /// no pick, the sim hint asks for a window, and RefreshUi's
-    /// enable rule keeps Connect disabled — the app-mode session
-    /// simply cannot start pickless, exactly as in the WinForms app
-    /// when its picker is cancelled with no prior pick. A pick saved
-    /// from an earlier session is restored by LoadSettings while its
-    /// window is open, and then App Window connects directly.
+    /// The re-tap path: a RadioButton that is already checked does
+    /// not fire Checked again, so a user whose App Window tile is
+    /// already selected (the state Brock hit on Dec 12, 2026 —
+    /// App Window selected, no pick, Connect disabled, and no way
+    /// to reach a chooser) gets the chooser from the tile's Click,
+    /// which fires on every activation. The picker's own open
+    /// guard makes the Checked-then-Click pair on a first tap
+    /// open it exactly once.
+    /// </summary>
+    private void OnAppTileClicked(object sender, RoutedEventArgs e)
+    {
+        if (!_uiReady) return;
+        if (AppTileRadio.IsChecked == true) OpenAppPicker();
+    }
+
+    /// <summary>
+    /// The WinForms SetAppMode: entering App Window mode runs the
+    /// running-app scan (which is also where a saved pick whose
+    /// app has quit is cleared — see RefreshDetectedApps), and the
+    /// tile handlers open the chooser so a pick can always be made
+    /// or changed. Until a pick is committed there is no pick, the
+    /// sim hint asks for a window, and RefreshUi's enable rule
+    /// keeps Connect disabled — the app-mode session simply cannot
+    /// start pickless, exactly as in the WinForms app when its
+    /// picker is cancelled with no prior pick. A pick saved from
+    /// an earlier session is restored by LoadSettings while its
+    /// window is open; the tile still opens the chooser, with that
+    /// pick pre-selected.
     /// </summary>
     private void SetAppMode(bool appMode)
     {
@@ -641,17 +677,32 @@ public sealed partial class MainWindow : Window
     }
 
     // ------------------------------------------------------------------
-    // The running-app scan (the WinForms RefreshDetectedApps port).
-    // Round 2 needs it for the pick's survival and the sim hint; the
-    // chips and the picker it feeds are Round 3.
+    // The running-app scan (the WinForms RefreshDetectedApps port),
+    // and the app chooser it feeds (Round 3).
     // ------------------------------------------------------------------
 
     private sealed record AppWindowInfo(string Title, string ProcessName);
 
+    /// <summary>
+    /// The scan, with the Mac's pick validation funneled through
+    /// it (refreshDetectedApps in GogglesLinkApp.swift): every
+    /// scan — entering App Window mode, the chooser opening, its
+    /// one-second refresh — checks the remembered pick. If the
+    /// picked app is not running, the pick is cleared, out loud
+    /// with the Mac's line, and the tile falls back to its
+    /// invitation; if it is running, the pick stands. (Round 2
+    /// cleared silently; the Mac says it, and the session log is
+    /// where a vanished pick gets explained.)
+    /// </summary>
     private void RefreshDetectedApps()
     {
         _detectedApps = GetOpenWindows();
-        if (_appName.Length > 0 && !_detectedApps.Any(a => a.Title == _appName)) _appName = "";
+        if (_appName.Length > 0 && !_detectedApps.Any(a => a.Title == _appName))
+        {
+            FormLog($"Saved app pick cleared — {_appName} is not running.");
+            _appName = "";
+            SaveSettings();
+        }
         UpdateAppTileSubtitle();
         UpdateSimHint();
     }
@@ -676,6 +727,233 @@ public sealed partial class MainWindow : Window
     }
 
     private static bool IsWindowOpen(string title) => GetOpenWindows().Any(a => a.Title == title);
+
+    // ------------------------------------------------------------------
+    // The app chooser (Round 3): the Mac picker sheet's rules as a
+    // ContentDialog. Select-then-OK, as the Mac settled it on
+    // Dec 8, 2026: tapping the App Window tile asks which app; a
+    // row tap only SELECTS a pending pick; OK commits it; Cancel
+    // discards; Return = OK and Escape = Cancel (the dialog's own
+    // keyboard handling — the primary button is its default, the
+    // close button takes Escape); a double-click selects and
+    // commits in one gesture. The dialog opens with the current
+    // pick pre-selected, so OK without a tap is a no-op. While it
+    // is open a one-second refresh keeps the list truthful: apps
+    // that quit are removed, never greyed, and a pending selection
+    // that disappears falls back to the committed pick, or to
+    // nothing (OK disabled). The dialog cannot be dismissed by
+    // tapping outside it (ContentDialog has no light-dismiss), so
+    // an outside tap never commits or changes the pick. The engine
+    // takes the picked app's largest window, so the choices are
+    // apps — here, the window titles the scan reports, which is
+    // what the Windows capture path consumes.
+    // ------------------------------------------------------------------
+
+    private async void OpenAppPicker()
+    {
+        try { await ShowAppPickerAsync(); }
+        catch (Exception ex)
+        {
+            // A chooser that fails to open must never take the
+            // window down with it; App Window mode stands, pickless,
+            // with the hint showing.
+            FormLog($"WARNING: the app chooser could not open ({ex.Message}).");
+        }
+    }
+
+    private async Task ShowAppPickerAsync()
+    {
+        if (_pickerOpen) return;
+        _pickerOpen = true;
+        DispatcherQueueTimer? timer = null;
+        try
+        {
+            // The stale-pick caption is captured BEFORE the scan:
+            // the scan clears a pick whose app has quit (and logs
+            // the clearing), so after it there is nothing left to
+            // caption. The Mac sheet carries the same line.
+            string stalePick = _appName;
+            RefreshDetectedApps();
+            bool staleCleared = stalePick.Length > 0 && _appName.Length == 0;
+
+            // The pending pick: the committed pick when it is
+            // running (it survived the scan), else nothing.
+            string? pending = _appName.Length > 0 ? _appName : null;
+
+            var list = new ListView
+            {
+                SelectionMode = ListViewSelectionMode.Single,
+                IsItemClickEnabled = false,
+                MinWidth = 380,
+                MaxHeight = 260,
+            };
+            var emptyText = new TextBlock
+            {
+                Text = "No app windows found. Open your sim or game, then try again.",
+                TextWrapping = TextWrapping.Wrap,
+                MinWidth = 380,
+            };
+            var panel = new StackPanel { Spacing = 12 };
+            if (staleCleared)
+            {
+                panel.Children.Add(new TextBlock
+                {
+                    Text = $"Your saved pick, {stalePick}, is not running right now.",
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = (Brush)Application.Current.Resources["TextFaintBrush"],
+                });
+            }
+            panel.Children.Add(list);
+            panel.Children.Add(emptyText);
+
+            var dialog = new ContentDialog
+            {
+                XamlRoot = RootGrid.XamlRoot,
+                Title = "Which app should DayLink send?",
+                PrimaryButtonText = "OK",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+                Content = panel,
+            };
+
+            void BuildRows()
+            {
+                list.Items.Clear();
+                foreach (var app in _detectedApps)
+                {
+                    var name = new TextBlock { Text = app.Title, VerticalAlignment = VerticalAlignment.Center };
+                    var current = new TextBlock
+                    {
+                        Text = "Current",
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Foreground = (Brush)Application.Current.Resources["TextFaintBrush"],
+                    };
+                    var grid = new Grid();
+                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    Grid.SetColumn(name, 0);
+                    Grid.SetColumn(current, 1);
+                    grid.Children.Add(name);
+                    grid.Children.Add(current);
+                    list.Items.Add(new ListViewItem { Content = grid, Tag = app.Title });
+                }
+            }
+
+            // The Mac's row treatment, in the dialog's own theme:
+            // the pending selection is the list's selected row (the
+            // Fluent selected treatment), and the committed pick,
+            // when it is not the pending selection, carries only a
+            // plain "Current" label.
+            void UpdateCurrentLabels()
+            {
+                foreach (var obj in list.Items)
+                {
+                    if (obj is not ListViewItem item || item.Content is not Grid grid) continue;
+                    string title = item.Tag as string ?? "";
+                    bool showCurrent = title.Length > 0
+                        && string.Equals(title, _appName, StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(title, pending, StringComparison.OrdinalIgnoreCase);
+                    if (grid.Children[1] is TextBlock label)
+                        label.Visibility = showCurrent ? Visibility.Visible : Visibility.Collapsed;
+                }
+            }
+
+            void SelectPending()
+            {
+                ListViewItem? match = null;
+                foreach (var obj in list.Items)
+                {
+                    if (obj is ListViewItem item && string.Equals(item.Tag as string, pending, StringComparison.OrdinalIgnoreCase))
+                    {
+                        match = item;
+                        break;
+                    }
+                }
+                list.SelectedItem = match;
+                dialog.IsPrimaryButtonEnabled = pending is not null;
+                UpdateCurrentLabels();
+            }
+
+            void RefreshPicker()
+            {
+                // The funnel: rescan, with the pick validation (a
+                // committed pick whose app quit is cleared, logged).
+                RefreshDetectedApps();
+                var titles = _detectedApps.Select(a => a.Title).ToList();
+                var shown = list.Items.Cast<ListViewItem>().Select(i => i.Tag as string ?? "").ToList();
+                if (!titles.SequenceEqual(shown, StringComparer.OrdinalIgnoreCase))
+                {
+                    BuildRows();
+                    // A pending selection that disappeared falls
+                    // back to the committed pick, or to nothing.
+                    if (pending is not null && !titles.Contains(pending, StringComparer.OrdinalIgnoreCase))
+                        pending = _appName.Length > 0 && titles.Contains(_appName, StringComparer.OrdinalIgnoreCase)
+                            ? _appName : null;
+                    SelectPending();
+                }
+                else
+                {
+                    UpdateCurrentLabels();
+                }
+                bool hasApps = _detectedApps.Count > 0;
+                list.Visibility = hasApps ? Visibility.Visible : Visibility.Collapsed;
+                emptyText.Visibility = hasApps ? Visibility.Collapsed : Visibility.Visible;
+            }
+
+            list.SelectionChanged += (_, _) =>
+            {
+                pending = (list.SelectedItem as ListViewItem)?.Tag as string;
+                dialog.IsPrimaryButtonEnabled = pending is not null;
+                UpdateCurrentLabels();
+            };
+            list.DoubleTapped += (_, _) =>
+            {
+                // Double-click selects and confirms in one gesture.
+                if ((list.SelectedItem as ListViewItem)?.Tag is string title)
+                {
+                    pending = title;
+                    CommitAppPick(title);
+                    dialog.Hide();
+                }
+            };
+            dialog.Opened += (_, _) => list.Focus(FocusState.Programmatic);
+
+            BuildRows();
+            SelectPending();
+            bool hasApps = _detectedApps.Count > 0;
+            list.Visibility = hasApps ? Visibility.Visible : Visibility.Collapsed;
+            emptyText.Visibility = hasApps ? Visibility.Collapsed : Visibility.Visible;
+
+            timer = DispatcherQueue.CreateTimer();
+            timer.Interval = TimeSpan.FromSeconds(1);
+            timer.IsRepeating = true;
+            timer.Tick += (_, _) => RefreshPicker();
+            timer.Start();
+
+            var result = await dialog.ShowAsync();
+            if (result == ContentDialogResult.Primary && pending is not null)
+                CommitAppPick(pending);
+        }
+        finally
+        {
+            timer?.Stop();
+            _pickerOpen = false;
+        }
+    }
+
+    /// <summary>
+    /// A committed pick (the Mac's applySourcePick, the app-mode
+    /// half): the pick is saved, the tile names it, and RefreshUi
+    /// re-derives Connect's enable state from it.
+    /// </summary>
+    private void CommitAppPick(string title)
+    {
+        _appName = title;
+        SaveSettings();
+        UpdateAppTileSubtitle();
+        UpdateSimHint();
+        RefreshUi();
+    }
 
     // ------------------------------------------------------------------
     // Console (the WinForms console port: FormLog, rows, Clear, Copy)
@@ -836,7 +1114,6 @@ public sealed partial class MainWindow : Window
         {
             if (!File.Exists(SettingsPath)) return;
             int? fpsIdx = null;
-            bool? appMode = null;
             string appName = "";
             foreach (var line in File.ReadAllLines(SettingsPath))
             {
@@ -845,7 +1122,6 @@ public sealed partial class MainWindow : Window
                 string key = line.Substring(0, eq).Trim();
                 string value = line.Substring(eq + 1).Trim();
                 if (key == "fps" && int.TryParse(value, out int fi)) fpsIdx = fi;
-                else if (key == "appMode") appMode = value == "1";
                 else if (key == "appName") appName = value;
             }
             if (fpsIdx is 0 or 1 or 2)
@@ -855,13 +1131,17 @@ public sealed partial class MainWindow : Window
                 else Fps120Radio.IsChecked = true;
             }
             // A saved pick is a candidate only: it counts when its
-            // window is open right now (the WinForms rule).
+            // window is open right now (the WinForms rule). It is
+            // restored as the pick — the tile's subtitle names it,
+            // and App Window mode can use it — but not as the mode.
             if (appName.Length > 0 && IsWindowOpen(appName)) _appName = appName;
-            // P5 (the preserved divergence): the source mode is a
-            // setting on Windows and is restored across launches.
-            // Checking the tile fires SetAppMode, which re-derives
-            // the rest (scan, hint, RefreshUi).
-            if (appMode == true) AppTileRadio.IsChecked = true;
+            // P5, retired by Brock's word (Dec 12, 2026): the Mac
+            // starts on Full Screen at every launch, and the WinUI
+            // app now does the same — the saved appMode is no
+            // longer read back, so the markup's Full Screen default
+            // stands whatever the last session used. (SaveSettings
+            // still writes appMode: settings.txt is shared with the
+            // WinForms app, which still reads it.)
         }
         catch { /* a damaged settings file must never block startup */ }
         finally
@@ -878,6 +1158,10 @@ public sealed partial class MainWindow : Window
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
             int fpsIdx = Fps120Radio.IsChecked == true ? 2 : Fps100Radio.IsChecked == true ? 1 : 0;
+            // appMode is still written (the file is shared with the
+            // WinForms app, which restores it); the WinUI app no
+            // longer reads it back — Full Screen at every launch
+            // (P5 retired, Dec 12, 2026).
             var lines = new List<string> { $"fps={fpsIdx}", $"appMode={(_appMode ? 1 : 0)}" };
             if (_appName.Length > 0) lines.Add($"appName={_appName}");
             if (_analyticsId.Length > 0) lines.Add($"analyticsId={_analyticsId}");
