@@ -1,0 +1,160 @@
+name: WinUI Round 4
+
+# The winui-round4 branch: the Dec 12, 2026 parity fix round
+# (PARITY-REVIEW-2026-12-12.md) on top of the driver-setup build -
+# the window pick reaches the capture and switches a live session,
+# the Connect setup card, the splash ahead of the encoder probes,
+# the matte black icon, the all-'DayLink' installer - and the
+# one-time goggles-connection driver setup rides along unchanged
+# (Brock's option 1, Dec 12, 2026 - the app relaunches itself
+# elevated with --driver-setup and installs the WinUSB binding for
+# the goggles' pre-setup interface, MI_04 only; still unproven in
+# the field, this build is its next vehicle). Same pipeline the
+# driver-setup branch used - restore -> Release publish ->
+# self-contained UNPACKAGED folder for both RIDs - with one
+# addition in the win-x64 job: the signed driver package is built
+# on the runner (Windows/DayLink.WinUI/driver/build-driver-package.ps1:
+# Inf2Cat catalog, self-signed on the runner, public cert exported)
+# and folded into the publish output at engine\driver\, so the
+# downloaded win-x64 artifact is the complete payload the Round 4
+# NSIS packages on the Linux VM. Inf2Cat.exe ships with the WDK,
+# not the SDK, and the windows-latest image has no WDK (the first
+# driver run died on exactly that), so the win-x64 job fetches it
+# from Microsoft's pinned WDK NuGet package before the signing step.
+#
+# The win-arm64 job stays a plain publish, exactly like Round 3's:
+# the driver trio (INF + catalog + cert) is architecture-neutral -
+# the INF declares both NTamd64 and NTarm64 - and the package we
+# field-test ships from the win-x64 artifact, so building the trio
+# twice would only mint a second, divergent signing certificate on
+# the arm64 runner. If an arm64 driver-test package is ever cut, it
+# takes the trio from a win-x64 build of the same commit.
+#
+# The driver step fails loudly by design: the script throws on any
+# missing tool or failed signature, and the fold-in step verifies
+# all three files exist before the artifact is uploaded. An
+# unsigned or catalog-less payload must never slip through as a
+# green run.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [winui-round4]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Publish (${{ matrix.rid }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            platform: x64
+          - rid: win-arm64
+            platform: ARM64
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish self-contained (unpackaged folder)
+        shell: pwsh
+        run: >
+          dotnet publish Windows/DayLink.WinUI/DayLink.WinUI.csproj
+          -c Release
+          -r ${{ matrix.rid }}
+          -p:Platform=${{ matrix.platform }}
+          --self-contained true
+          -p:PublishReadyToRun=true
+          -o publish/${{ matrix.rid }}
+
+      - name: Verify publish output (compiled XAML and fonts present)
+        shell: pwsh
+        run: |
+          $publish = "publish/${{ matrix.rid }}"
+          # The app's own resource index and compiled XAML are what the
+          # first Round 0 field build shipped without (see
+          # DayLink.WinUI.csproj, target PublishAppXamlResources):
+          # unpackaged `dotnet publish` drops them, and without them
+          # the installed app dies in MainWindow's constructor with a
+          # XamlParseException. The bundled Nunito fonts ride the same
+          # rescue in the publish target; without them the app silently
+          # renders in the Segoe UI fallback. Fail here, in CI, instead
+          # of on a user's machine.
+          foreach ($required in 'DayLink.pri', 'App.xbf', 'MainWindow.xbf',
+                                'Assets/Fonts/Nunito-Regular.ttf',
+                                'Assets/Fonts/Nunito-SemiBold.ttf',
+                                'Assets/Fonts/Nunito-Bold.ttf',
+                                'Assets/Fonts/OFL.txt') {
+            if (-not (Test-Path "$publish/$required")) { throw "missing $required in $publish - the build would crash at startup or silently lose its font" }
+          }
+
+      - name: Fetch Inf2Cat from the WDK NuGet package (win-x64 only)
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          # Inf2Cat.exe ships with the WDK, not the Windows SDK,
+          # and the windows-latest image carries no WDK - the first
+          # driver run failed in the signing step for exactly that
+          # reason. Microsoft publishes the WDK as the NuGet package
+          # Microsoft.Windows.WDK.x64; this step pins version
+          # 10.0.26100.6584 (verified against nuget.org on
+          # Dec 12, 2026: the package contains Inf2Cat at
+          # c/bin/10.0.26100.0/x86/Inf2Cat.exe - x86-only in the
+          # WDK, which is fine: it runs under WoW64 and catalogs
+          # for 10_X64/10_ARM64. The package contains NO
+          # signtool.exe; signtool keeps coming from the runner's
+          # Windows SDK through the script's fallback search,
+          # because the script checks -SdkBinDir per tool.) A
+          # .nupkg is a zip, so built-in pwsh cmdlets are all this
+          # needs - no extra tooling on the runner.
+          $archive = Join-Path $PWD 'wdk.nupkg.zip'
+          Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/microsoft.windows.wdk.x64/10.0.26100.6584/microsoft.windows.wdk.x64.10.0.26100.6584.nupkg' -OutFile $archive
+          Expand-Archive $archive -DestinationPath "$PWD/wdk-nuget" -Force
+          $inf2cat = "$PWD/wdk-nuget/c/bin/10.0.26100.0/x86/Inf2Cat.exe"
+          if (-not (Test-Path $inf2cat)) { throw "Inf2Cat.exe missing after the WDK NuGet extract: $inf2cat" }
+          Write-Host "Inf2Cat ready at $inf2cat"
+
+      - name: Build the signed driver package (win-x64 only)
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          # First-ever execution of this script happens here. It
+          # throws on any failure (missing SDK/WDK tool, Inf2Cat
+          # error, signtool error), which fails this step with the
+          # script's own output in the log - never let it degrade to
+          # a warning: a payload without a valid signed catalog is a
+          # broken build, not a partial success. -SdkBinDir points
+          # at the WDK NuGet extract above (it holds Inf2Cat.exe);
+          # signtool.exe is not in that folder, so the script's
+          # per-tool fallback finds it in the runner's Windows SDK.
+          & Windows/DayLink.WinUI/driver/build-driver-package.ps1 -OutputDir "$PWD/driver-package" -SdkBinDir "$PWD/wdk-nuget/c/bin/10.0.26100.0/x86"
+          Get-ChildItem driver-package | Select-Object Name, Length
+
+      - name: Fold the driver trio into the publish output (win-x64 only)
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          $dest = "publish/win-x64/engine/driver"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          foreach ($file in 'DayLinkGoggles.inf', 'DayLinkGoggles.cat', 'DayLinkDriverCert.cer') {
+            $source = Join-Path 'driver-package' $file
+            if (-not (Test-Path $source)) { throw "driver package incomplete: $file missing from driver-package - the build step above did not produce the full trio" }
+            Copy-Item $source $dest
+          }
+          Get-ChildItem $dest | Select-Object Name, Length
+
+      - name: Upload publish folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: daylink-round4-${{ matrix.rid }}
+          path: publish/${{ matrix.rid }}
+          if-no-files-found: error
