@@ -348,7 +348,7 @@
                             <SymbolIcon Grid.Column="0" Symbol="NewWindow" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <StackPanel Grid.Column="1" Margin="10,0,0,0" Spacing="2">
                                 <TextBlock Text="App Window" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                                <TextBlock x:Name="AppTileSubtitle" Text="Send one app, like a sim" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock x:Name="AppTileSubtitle" Text="Choose window" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
                         </Grid>
                     </RadioButton>
