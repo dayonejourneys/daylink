@@ -20,11 +20,11 @@
 </p>
 
 <p align="center">
-  <a href="https://beta.getdaylink.com"><img src="readme-assets/btn-download-mac.png" width="280" alt="Download for Mac"></a>
+  <a href="https://beta.getdaylink.com"><img src="readme-assets/btn-download-mac.png" width="280" alt="Download for Mac"></a> [![Download for Windows](readme-assets/btn-download-windows.png)](https://beta.getdaylink.com)
   <a href="#installing-on-a-mac"><img src="readme-assets/btn-how.png" width="280" alt="How it installs"></a>
 </p>
 
-<p align="center"><sub>The Windows build is a public download too, below. Its source is in this repository.</sub></p>
+<p align="center"><sub>The Mac and Windows builds are both public downloads. The source is in this repository.</sub></p>
 
 <p align="center">
   <img src="https://getdaylink.com/assets/help-main.jpg" width="680" alt="The DayLink window on a Mac: what to send, Connect, the live numbers, and the session log">
@@ -60,7 +60,7 @@ It stands on well known open source work, with full credit to suhocki for [dji-g
 |  |  |
 | --- | --- |
 | **Send exactly what you want.** The whole screen, or one app window. Pick the simulator and nothing else on your desk goes to the goggles, and you can switch what you send mid-session without disconnecting. | **One window, plain words.** Connect and Stop, a frame rate picker, five live numbers, and a session log that says what happened in words a person would use. |
-| **Setup that does itself.** The first connect sets everything up, about a minute. Later connects take seconds. | **Installs like an app.** On the Mac, a standard installer package that puts DayLink in Applications and a shortcut on the Desktop. No tools to gather, nothing to build. |
+| **Setup that does itself.** The first connect sets everything up, about a minute. Later connects take seconds. | **Installs like an app.** On the Mac, a standard installer package that puts DayLink in Applications and a shortcut on the Desktop. On Windows, a setup program that installs in your own user folder, with shortcuts on the Desktop and in the Start Menu. No tools to gather, nothing to build. |
 | **Your goggles stay your goggles.** Firmware checked first, nothing written to the goggles' system partition, and DayLink's files can be removed from the goggles completely. | **Help from a person.** The help pages walk the whole thing, and support goes to the person who built it. |
 
 ## Downloads
@@ -117,3 +117,4 @@ DayLink stands on open source work by people who shared what they built. Thank y
 ---
 
 <p align="center">DayLink is a <a href="https://www.youtube.com/@DayOneJourneys">DayOneJourneys</a> project. Product site: <a href="https://getdaylink.com">getdaylink.com</a></p>
+ 
