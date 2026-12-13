@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://beta.getdaylink.com"><img src="readme-assets/btn-download-mac.png" width="280" alt="Download for Mac"></a> [![Download for Windows](readme-assets/btn-download-windows.png)](https://beta.getdaylink.com)
+  <a href="https://beta.getdaylink.com"><img src="readme-assets/btn-download-mac.png" width="280" alt="Download for Mac"></a> <a href="https://beta.getdaylink.com"><img src="readme-assets/btn-download-windows.png" width="280" alt="Download for Windows"></a>
   <a href="#installing-on-a-mac"><img src="readme-assets/btn-how.png" width="280" alt="How it installs"></a>
 </p>
 
