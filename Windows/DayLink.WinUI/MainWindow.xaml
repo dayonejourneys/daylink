@@ -559,10 +559,9 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="SavedAsText" Grid.Column="0" VerticalAlignment="Center" TextWrapping="Wrap"
-                               Text=""
-                               Style="{ThemeResource CaptionTextBlockStyle}"
-                               Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    <!-- Brock's call (Dec 12, 2026): nothing is displayed
+                         to the left of these buttons - the "Saved as ..."
+                         log path line that lived here is removed. -->
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
                         <Button Content="Copy diagnostics" Padding="12,4" Click="OnCopyDiagnosticsClicked" />
                         <Button Content="Open log folder" Padding="12,4" Margin="8,0,0,0" Click="OnOpenLogFolderClicked" />
