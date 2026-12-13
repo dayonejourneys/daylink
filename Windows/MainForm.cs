@@ -156,7 +156,6 @@ public sealed class MainForm : Form
     private readonly Label _statDecode = new();
     private readonly Label _statQueue = new();
     private readonly ListBox _log = new();
-    private readonly Label _logPath = new();
     private readonly SessionLog _sessionLog = new();
     private readonly Label _logCount = new();
     private readonly LinkLabel _updateBanner = new();
@@ -306,7 +305,7 @@ public sealed class MainForm : Form
             ("fps60", _fps60), ("fps100", _fps100), ("fps120", _fps120),
             ("statShown", _statShown), ("statUnique", _statUnique), ("statRtt", _statRtt),
             ("statDecode", _statDecode), ("statQueue", _statQueue),
-            ("logList", _log), ("logCount", _logCount), ("logPath", _logPath),
+            ("logList", _log), ("logCount", _logCount),
             ("clearLog", _clearLog), ("copyLog", _copyLog),
         };
         _sessionLog.Write($"Layout audit at {ClientSize.Width}x{ClientSize.Height} client:");
@@ -1375,13 +1374,9 @@ public sealed class MainForm : Form
         p.Controls.Add(wellFrame);
 
         var foot = new Panel { BackColor = Card, Location = new Point(0, 303), Size = new Size(848, 46), Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
-        _logPath.Text = $"Saved as {Path.GetFileName(_sessionLog.FilePath)} in {_sessionLog.FolderPath}";
-        _logPath.ForeColor = Palette.TextFaint; // the console footer line is text-faint (SPEC §5)
-        _logPath.BackColor = Card;
-        _logPath.AutoSize = true;
-        _logPath.MaximumSize = new Size(566, 0);
-        _logPath.Location = new Point(12, 5);
-        foot.Controls.Add(_logPath);
+        // Brock's call (Dec 12, 2026): nothing is displayed to the
+        // left of the footer buttons - the "Saved as ..." log path
+        // label that lived here is removed, matching the WinUI app.
         var copyDiag = FlatButton(Palette.GhostFill, AccentText, Palette.PanelBorder);
         copyDiag.Text = "Copy diagnostics";
         copyDiag.Size = new Size(124, 30);
