@@ -11,7 +11,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Version-0.9%20Preview-E8A33D?style=flat-square" alt="Version 0.9 Preview">
   <img src="https://img.shields.io/badge/Mac-Apple%20Silicon-00345C?style=flat-square" alt="Mac: Apple Silicon">
-  <img src="https://img.shields.io/badge/Windows-10%20%26%2011-00345C?style=flat-square" alt="Windows: in development">
+  <img src="https://img.shields.io/badge/Windows-10%20%26%2011-00345C?style=flat-square" alt="Windows: 10 and 11">
   <img src="https://img.shields.io/badge/License-AGPLv3-blue.svg" alt="License: AGPLv3">
 </p>
 
