@@ -11,7 +11,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Version-0.9%20Preview-E8A33D?style=flat-square" alt="Version 0.9 Preview">
   <img src="https://img.shields.io/badge/Mac-Apple%20Silicon-00345C?style=flat-square" alt="Mac: Apple Silicon">
-  <img src="https://img.shields.io/badge/Windows-In%20Development-51606F?style=flat-square" alt="Windows: in development">
+  <img src="https://img.shields.io/badge/Windows-10%20%26%2011-00345C?style=flat-square" alt="Windows: in development">
   <img src="https://img.shields.io/badge/License-AGPLv3-blue.svg" alt="License: AGPLv3">
 </p>
 
@@ -24,7 +24,7 @@
   <a href="#installing-on-a-mac"><img src="readme-assets/btn-how.png" width="280" alt="How it installs"></a>
 </p>
 
-<p align="center"><sub>The Windows build is in development and getting more testing. Its source is in this repository.</sub></p>
+<p align="center"><sub>The Windows build is a public download too, below. Its source is in this repository.</sub></p>
 
 <p align="center">
   <img src="https://getdaylink.com/assets/help-main.jpg" width="680" alt="The DayLink window on a Mac: what to send, Connect, the live numbers, and the session log">
@@ -33,7 +33,7 @@
 
 <p align="center">
   <img src="readme-assets/app-windows.jpg" width="680" alt="The DayLink window on Windows: what to send, Connect, the live numbers, and the session log">
-  <br><sub>DayLink for Windows: the same window in its new Fluent design, now in testing.</sub>
+  <br><sub>DayLink for Windows: the same window in its new Fluent design.</sub>
 </p>
 
 ## Why it exists
@@ -69,9 +69,9 @@ The current build is **DayLink 0.9 Preview**.
 
 | Mac | Windows |
 | --- | --- |
-| **PREVIEW BUILD** | **IN DEVELOPMENT** |
-| Apple Silicon (M1 or newer), macOS 14 or later. Signed and notarized by Apple. | Windows 10 or 11. Getting more testing before it joins the downloads. |
-| [DayLink-0.9-Mac.pkg](https://beta.getdaylink.com) | The Windows source is in this repository. |
+| **PREVIEW BUILD** | **PREVIEW BUILD** |
+| Apple Silicon (M1 or newer), macOS 14 or later. Signed and notarized by Apple. | Windows 10 or 11. |
+| [DayLink-0.9-Mac.pkg](https://beta.getdaylink.com) | [DayLink-0.9-Windows.exe](https://beta.getdaylink.com) |
 
 The same Mac download, with the steps written out, is on the [download page](https://getdaylink.com/buy/).
 
@@ -86,6 +86,10 @@ The same Mac download, with the steps written out, is on the [download page](htt
 ## Installing on a Mac
 
 Download the package above and open it. The installer puts DayLink in your Applications folder and a shortcut on your Desktop. Open DayLink, plug the goggles in, power them on, and tap Connect. The first connect runs the one-time setup, about a minute; after that, connects take seconds.
+
+## Installing on Windows
+
+Download the installer above and run it. If SmartScreen appears, choose More info, then Run anyway. It installs in your own user folder, no admin password needed. Open DayLink, plug the goggles in, power them on, and tap Connect. The first time, DayLink asks to set up the goggles connection: choose Set it up, then Yes on the Windows prompt.
 
 ## Building
 
