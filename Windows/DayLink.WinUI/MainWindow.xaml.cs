@@ -235,7 +235,6 @@ public sealed partial class MainWindow : Window
         RefreshUi();
         _ = RefreshSetupAsync();
         _ = CheckForUpdateAsync();
-        SavedAsText.Text = $"Saved as {Path.GetFileName(_sessionLog.FilePath)} in {_sessionLog.FolderPath}";
     }
 
     // ------------------------------------------------------------------
