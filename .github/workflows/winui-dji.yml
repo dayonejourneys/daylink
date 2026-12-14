@@ -1,0 +1,116 @@
+# The winui-dji branch: the ALTERNATE build (Brock's two-build-
+# line decision, Dec 14, 2026). Same shell and Goggles 3 path as
+# the mainline winui-round6 pipeline, plus the Goggles 2 /
+# Integra Virtual Flight path, compiled in through the
+# DayLinkDji project property (DAYLINK_DJI). This pipeline's
+# artifact is what DayLink-0.9-Windows-DJI.exe is packaged from;
+# the mainline build and its DayLink-0.9-Windows.exe are built
+# by winui-round6.yml and are NOT touched here. The verify step
+# additionally asserts the VF path actually made it into the
+# compiled app — a publish that silently lost the flavor fails
+# here instead of shipping a mainline app under the alternate
+# name.
+#
+name: WinUI DJI (alternate build)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [winui-dji]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Publish (${{ matrix.rid }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            platform: x64
+          - rid: win-arm64
+            platform: ARM64
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish self-contained (unpackaged folder, alternate flavor)
+        shell: pwsh
+        run: >
+          dotnet publish Windows/DayLink.WinUI/DayLink.WinUI.csproj
+          -c Release
+          -r ${{ matrix.rid }}
+          -p:Platform=${{ matrix.platform }}
+          -p:DayLinkDji=true
+          --self-contained true
+          -p:PublishReadyToRun=true
+          -o publish/${{ matrix.rid }}
+
+      - name: Verify publish output (compiled XAML, fonts, and the VF path present)
+        shell: pwsh
+        run: |
+          $publish = "publish/${{ matrix.rid }}"
+          foreach ($required in 'DayLink.pri', 'App.xbf', 'MainWindow.xbf',
+                                'Assets/Fonts/Nunito-Regular.ttf',
+                                'Assets/Fonts/Nunito-SemiBold.ttf',
+                                'Assets/Fonts/Nunito-Bold.ttf',
+                                'Assets/Fonts/OFL.txt') {
+            if (-not (Test-Path "$publish/$required")) { throw "missing $required in $publish - the build would crash at startup or silently lose its font" }
+          }
+          # The flavor assertion: the compiled app must carry the
+          # Virtual Flight session type. Type names live in the
+          # assembly's string heap as UTF-8; a Latin1 decode maps
+          # bytes 1:1, so Contains is a byte search.
+          $appBytes = [IO.File]::ReadAllBytes("$publish/DayLink.dll")
+          $appText = [Text.Encoding]::Latin1.GetString($appBytes)
+          if (-not $appText.Contains("VfSession")) { throw "VfSession missing from $publish/DayLink.dll - this publish lost the alternate-build flavor and must not ship as the -DJI build" }
+          if (-not $appText.Contains("WinUsbVfTransport")) { throw "WinUsbVfTransport missing from $publish/DayLink.dll - this publish lost the alternate-build flavor and must not ship as the -DJI build" }
+
+      - name: Fetch Inf2Cat from the WDK NuGet package (win-x64 only)
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          # Same as the mainline pipeline: Inf2Cat ships with the
+          # WDK, not the Windows SDK; the WDK NuGet package
+          # Microsoft.Windows.WDK.x64 10.0.26100.6584 carries it.
+          $archive = Join-Path $PWD 'wdk.nupkg.zip'
+          Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/microsoft.windows.wdk.x64/10.0.26100.6584/microsoft.windows.wdk.x64.10.0.26100.6584.nupkg' -OutFile $archive
+          Expand-Archive $archive -DestinationPath "$PWD/wdk-nuget" -Force
+          $inf2cat = "$PWD/wdk-nuget/c/bin/10.0.26100.0/x86/Inf2Cat.exe"
+          if (-not (Test-Path $inf2cat)) { throw "Inf2Cat.exe missing after the WDK NuGet extract: $inf2cat" }
+          Write-Host "Inf2Cat ready at $inf2cat"
+
+      - name: Build the signed driver package (win-x64 only)
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          & Windows/DayLink.WinUI/driver/build-driver-package.ps1 -OutputDir "$PWD/driver-package" -SdkBinDir "$PWD/wdk-nuget/c/bin/10.0.26100.0/x86"
+          Get-ChildItem driver-package | Select-Object Name, Length
+
+      - name: Fold the driver trio into the publish output (win-x64 only)
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          $dest = "publish/win-x64/engine/driver"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          foreach ($file in 'DayLinkGoggles.inf', 'DayLinkGoggles.cat', 'DayLinkDriverCert.cer') {
+            $source = Join-Path 'driver-package' $file
+            if (-not (Test-Path $source)) { throw "driver package incomplete: $file missing from driver-package - the build step above did not produce the full trio" }
+            Copy-Item $source $dest
+          }
+          Get-ChildItem $dest | Select-Object Name, Length
+
+      - name: Upload publish folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: daylink-dji-${{ matrix.rid }}
+          path: publish/${{ matrix.rid }}
+          if-no-files-found: error
