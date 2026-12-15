@@ -167,6 +167,18 @@ public sealed partial class MainWindow : Window
     // silent, or could not see them at all.
     private volatile bool _toolyaUsbFailureSeen;
     private bool _driverOfferOpen;
+#if DAYLINK_DJI
+    // The alternate build's Virtual Flight session (Goggles 2 /
+    // Integra), when one is running. _vfActive is what RefreshUi
+    // reads to take its headline and goggles line from the VF
+    // session instead of the Goggles 3 engine; it is set when a VF
+    // Connect starts and cleared when the session lands back on
+    // Disconnected (see OnVfState). The mainline build compiles
+    // none of this — the VF path exists only in the alternate
+    // build (Brock's two-build-line decision, Dec 14, 2026).
+    private Vf.VfSession? _vf;
+    private bool _vfActive;
+#endif
     private List<AppWindowInfo> _detectedApps = new();
     private int _displayHz;
     private string _analyticsId = "";
@@ -340,6 +352,20 @@ public sealed partial class MainWindow : Window
     // RefreshUi — the re-derived rules (see the class comment)
     // ------------------------------------------------------------------
 
+    /// <summary>
+    /// The status detail the window presents: the Goggles 3
+    /// engine's, or — in the alternate build only, while a Virtual
+    /// Flight session is the live one — the VF session's. In the
+    /// mainline build this is exactly _engine.Detail.
+    /// </summary>
+    private string ActiveDetail()
+    {
+#if DAYLINK_DJI
+        if (_vfActive && _vf is not null) return _vf.Detail;
+#endif
+        return _engine.Detail;
+    }
+
     private void RefreshUi()
     {
         if (!_uiReady) return;
@@ -349,7 +375,7 @@ public sealed partial class MainWindow : Window
         PillText.Text = PillWord(state);
         PillDot.Fill = PillBrush(state);
 
-        string detail = _engine.Detail;
+        string detail = ActiveDetail();
         HeadlineText.Text = detail;
         // S4 (the Mac's test, verbatim): a long or multi-sentence
         // detail reads at body size, a short one at subtitle size.
@@ -373,6 +399,17 @@ public sealed partial class MainWindow : Window
         SerialLine.Visibility = hasSerial ? Visibility.Visible : Visibility.Collapsed;
         if (hasSerial)
             SerialLine.Text = $"Goggles serial {serial} · 1920×1080 · {SelectedFps()} fps · {_engine.BitrateMbit} Mbit/s";
+#if DAYLINK_DJI
+        // The VF path has no serial to show — its identity answer
+        // names the model, not a serial — so while a VF session is
+        // live the line carries the model and the session's own
+        // numbers instead.
+        if (_vfActive && _vf is not null)
+        {
+            SerialLine.Visibility = Visibility.Visible;
+            SerialLine.Text = $"{_vf.ModelDisplay} · 1920×1080 · {_vf.FrameRate} fps · {_vf.BitrateMbit} Mbit/s";
+        }
+#endif
 
         bool busy = state is EngineState.EnablingAdb or EngineState.WaitingReplug
             or EngineState.StartingMods or EngineState.Connecting or EngineState.Rebooting;
@@ -726,10 +763,24 @@ public sealed partial class MainWindow : Window
             return;
         }
         _toolyaUsbFailureSeen = false;
+#if DAYLINK_DJI
+        // The alternate build's detection order (DESIGN.md
+        // section 2): the Virtual Flight probe first — it claims
+        // the device only when the identity answer names a
+        // Goggles 2 or Integra — and the Goggles 3 flow for
+        // everything else, exactly as the mainline build runs it.
+        if (await TryStartVfAsync()) return;
+#endif
         await _engine.ConnectAsync(_appMode, SelectedAppName(), SelectedFps());
     }
 
-    private async void OnStopClicked(object sender, RoutedEventArgs e) => await _engine.StopAsync();
+    private async void OnStopClicked(object sender, RoutedEventArgs e)
+    {
+#if DAYLINK_DJI
+        if (_vfActive && _vf is not null) { await _vf.StopAsync(); return; }
+#endif
+        await _engine.StopAsync();
+    }
 
     /// <summary>
     /// The one-time goggles-connection setup offer, reached only
@@ -826,6 +877,195 @@ public sealed partial class MainWindow : Window
         }
         finally { _driverOfferOpen = false; }
     }
+
+#if DAYLINK_DJI
+    // ------------------------------------------------------------------
+    // Virtual Flight Connect (alternate build only): the probe, the
+    // session wiring, and the driver offer for this path
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// The alternate build's Connect-time detection (DESIGN.md
+    /// section 2): probe for a Goggles 2 / Integra first. Returns
+    /// true when the attempt was handled here — a VF session
+    /// started, or the driver offer ran — and false when nothing
+    /// was claimed, in which case the caller runs the Goggles 3
+    /// flow unchanged. The probe claims a device ONLY when its
+    /// identity answer names ZV900 or ZV901, so a Goggles 3 (which
+    /// answers the same identity request with its own model
+    /// string) is released untouched and the Goggles 3 flow takes
+    /// it, exactly as designed.
+    /// </summary>
+    private async Task<bool> TryStartVfAsync()
+    {
+        var probe = await Task.Run(() => Vf.WinUsbVfTransport.Probe());
+        switch (probe.Outcome)
+        {
+            case Vf.WinUsbVfTransport.VfProbeOutcome.Found:
+                return StartVfSession(probe);
+            case Vf.WinUsbVfTransport.VfProbeOutcome.CouldNotOpen:
+                _sessionLog.Write($"Virtual Flight check: {probe.Detail}");
+                // The shape of a missing WinUSB binding on this
+                // path: a family device is plugged in, no interface
+                // path opens, and MI_04 is not WinUSB-bound. The
+                // one-time setup installs exactly that binding —
+                // the same offer the Goggles 3 path makes, for the
+                // same reason.
+                if (GogglesUsb.IsGogglesPresent() && !GogglesUsb.IsWinUsbBound()
+                    && DriverSetupHelper.DriverPayloadPresent)
+                {
+                    await OfferDriverSetupForVfAsync();
+                    return true;
+                }
+                return false;
+            default: // NotFound
+                if (probe.SawFamilyDevice)
+                    _sessionLog.Write($"Virtual Flight check: {probe.Detail}");
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Wire a claimed device into a session and start it. The
+    /// session's log lines follow the engine Log handler's
+    /// invariant (file first, then the console row); its state
+    /// changes ride the same OnEngineState path as the engine's,
+    /// so RefreshUi, the pill, the setup card and the stream_start
+    /// ping all behave identically for both paths.
+    /// </summary>
+    private bool StartVfSession(Vf.WinUsbVfTransport.VfProbeResult probe)
+    {
+        var session = new Vf.VfSession();
+        session.Log += line =>
+        {
+            var stamp = DateTime.Now;
+            _sessionLog.Write(line);
+            RunOnUi(() => AddLogRow(stamp, line));
+        };
+        session.StateChanged += () => RunOnUi(OnVfState);
+        _vf = session;
+        _vfActive = true;
+        FormLog($"Virtual Flight: {probe.Identity} — connecting on the Goggles 2 / Integra path.");
+        if (!session.Start(probe.Model, probe.Identity, _appMode, SelectedAppName(), SelectedFps()))
+        {
+            // Claimed by the probe, gone by the open: fall back to
+            // the Goggles 3 flow, whose own words cover absence.
+            _vfActive = false;
+            _vf = null;
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// A VF state change, mapped onto the engine's state words for
+    /// the shared OnEngineState path: the handshake and the
+    /// Virtual-Flight-not-open wait both present as Connecting
+    /// (the headline carries the difference, in the VF session's
+    /// own Detail). _vfActive clears only after the Disconnected
+    /// refresh has run, so the final state presents the VF
+    /// session's resting words, not the engine's.
+    /// </summary>
+    private void OnVfState()
+    {
+        var session = _vf;
+        if (session is null) return;
+        var mapped = session.State switch
+        {
+            Vf.VfSessionState.Connecting or Vf.VfSessionState.WaitingForVf => EngineState.Connecting,
+            Vf.VfSessionState.Streaming => EngineState.Streaming,
+            Vf.VfSessionState.Failed => EngineState.Failed,
+            _ => EngineState.Disconnected,
+        };
+        OnEngineState(mapped);
+        if (mapped == EngineState.Disconnected) _vfActive = false;
+    }
+
+    /// <summary>
+    /// The one-time goggles-connection setup offer for the Virtual
+    /// Flight path — MaybeOfferDriverSetupAsync's flow with the
+    /// same approved copy (it never names a path; the setup is the
+    /// same binding), except the reconnect retries the VF probe
+    /// instead of the Goggles 3 Connect. Reached only from
+    /// TryStartVfAsync's CouldNotOpen case, whose read-only gates
+    /// (device present, MI_04 not already WinUSB-bound, driver
+    /// package in this install) have already passed.
+    /// </summary>
+    private async Task OfferDriverSetupForVfAsync()
+    {
+        if (_driverOfferOpen) return;
+        try
+        {
+            _driverOfferOpen = true;
+            var offer = new ContentDialog
+            {
+                XamlRoot = RootGrid.XamlRoot,
+                Title = "Before you connect",
+                PrimaryButtonText = "Set it up",
+                CloseButtonText = "Not now",
+                DefaultButton = ContentDialogButton.Primary,
+                Content = new TextBlock
+                {
+                    Text = DriverSetupCopy.BeforeSetup,
+                    TextWrapping = TextWrapping.Wrap,
+                },
+            };
+            if (await offer.ShowAsync() != ContentDialogResult.Primary) return;
+
+            FormLog(DriverSetupCopy.DuringPrompt);
+            var (outcome, resultLines) = await DriverSetupHelper.RunAsync();
+            if (resultLines.Count > 0)
+            {
+                FormLog("Goggles connection setup — the elevated run's report:");
+                foreach (var line in resultLines) FormLog(line);
+            }
+
+            switch (outcome)
+            {
+                case DriverSetupOutcome.AlreadyBound:
+                case DriverSetupOutcome.Installed:
+                    var done = new ContentDialog
+                    {
+                        XamlRoot = RootGrid.XamlRoot,
+                        Title = "One-time setup",
+                        PrimaryButtonText = "Connect now",
+                        CloseButtonText = "Later",
+                        DefaultButton = ContentDialogButton.Primary,
+                        Content = new TextBlock
+                        {
+                            Text = DriverSetupCopy.AfterSuccess,
+                            TextWrapping = TextWrapping.Wrap,
+                        },
+                    };
+                    if (await done.ShowAsync() == ContentDialogResult.Primary)
+                    {
+                        // The retry re-probes from scratch: after
+                        // a driver install the device must
+                        // re-enumerate under the new binding (the
+                        // Dec 12, 2026 driver proof — a replug is
+                        // the cure when it has not yet).
+                        var probe = await Task.Run(() => Vf.WinUsbVfTransport.Probe());
+                        if (probe.Outcome == Vf.WinUsbVfTransport.VfProbeOutcome.Found)
+                            StartVfSession(probe);
+                        else
+                            FormLog("The goggles still aren't answering. Unplug the cable, plug it back in, then tap Connect.");
+                    }
+                    break;
+                case DriverSetupOutcome.Declined:
+                    FormLog(DriverSetupCopy.Declined);
+                    break;
+                default: // Failed, Missing
+                    foreach (var line in DriverSetupCopy.ManualFallback) FormLog(line);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            FormLog($"WARNING: the goggles connection setup could not run ({ex.Message}).");
+        }
+        finally { _driverOfferOpen = false; }
+    }
+#endif
 
     private string SelectedAppName() => _appMode ? _appName : "";
 
@@ -1284,8 +1524,18 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void RequestLiveSourceSwitch()
     {
-        if (_state is EngineState.Connecting or EngineState.Streaming)
-            _ = _engine.SwitchSourceAsync(_appMode, _appMode ? _appName : "");
+        if (_state is not (EngineState.Connecting or EngineState.Streaming)) return;
+#if DAYLINK_DJI
+        // A live VF session switches the same way (only the
+        // capture restarts; the goggles stay connected) — the VF
+        // session's own SwitchSource.
+        if (_vfActive && _vf is not null)
+        {
+            _vf.SwitchSource(_appMode, _appMode ? _appName : "");
+            return;
+        }
+#endif
+        _ = _engine.SwitchSourceAsync(_appMode, _appMode ? _appName : "");
     }
 
     // ------------------------------------------------------------------
@@ -1719,6 +1969,10 @@ public sealed partial class MainWindow : Window
     {
         if (_shutdownStarted) return;
         _shutdownStarted = true;
+#if DAYLINK_DJI
+        try { if (_vf is not null) await _vf.ShutdownAsync(); }
+        catch { /* the close must not hang on the teardown */ }
+#endif
         try { await _engine.ShutdownAsync(); }
         catch { /* the close must not hang on the teardown */ }
     }
