@@ -76,6 +76,26 @@
     <InformationalVersion>0.9</InformationalVersion>
   </PropertyGroup>
 
+  <!-- The alternate build flavor (Brock's two-build-line decision,
+       Dec 14, 2026): -p:DayLinkDji=true adds the Goggles 2 /
+       Integra Virtual Flight path (the Vf folder) under the
+       DAYLINK_DJI compilation symbol. The mainline build — the
+       default, and what the public DayLink-0.9-Windows.exe is
+       built from — compiles the Vf files OUT entirely (the
+       Compile Remove below; the WinForms csproj's exclusion
+       pattern is the precedent), so the VF path exists only in
+       the alternate build's DayLink-0.9-Windows-DJI.exe, never
+       merely dormant in the mainline one. The shell and the
+       Goggles 3 path are shared and unchanged. -->
+  <PropertyGroup>
+    <DayLinkDji Condition="'$(DayLinkDji)' == ''">false</DayLinkDji>
+    <DefineConstants Condition="'$(DayLinkDji)' == 'true'">$(DefineConstants);DAYLINK_DJI</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(DayLinkDji)' != 'true'">
+    <Compile Remove="Vf\**\*.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.4654" />
