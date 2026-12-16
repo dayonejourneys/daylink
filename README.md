@@ -71,7 +71,7 @@ The current build is **DayLink 0.9 Preview**.
 | --- | --- |
 | **PREVIEW BUILD** | **PREVIEW BUILD** |
 | Apple Silicon (M1 or newer), macOS 14 or later. Signed and notarized by Apple. | Windows 10 or 11. |
-| [DayLink-0.9-Mac.pkg](https://beta.getdaylink.com) | [DayLink-0.9-Windows.exe](https://beta.getdaylink.com) |
+| [DayLink-0.9-Mac.pkg](https://beta.getdaylink.com) | [DayLink-0.9-Windows.zip](https://beta.getdaylink.com) |
 
 The same Mac download, with the steps written out, is on the [download page](https://getdaylink.com/buy/).
 
@@ -89,7 +89,7 @@ Download the package above and open it. The installer puts DayLink in your Appli
 
 ## Installing on Windows
 
-Download the installer above and run it. If SmartScreen appears, choose More info, then Run anyway. It installs in your own user folder, no admin password needed. Open DayLink, plug the goggles in, power them on, and tap Connect. The first time, DayLink asks to set up the goggles connection: choose Set it up, then Yes on the Windows prompt.
+Download the zip above and open it. Inside are a README with instructions and the installer, DayLink-0.9-Windows.exe. Run the installer. If SmartScreen appears, choose More info, then Run anyway. It installs in your own user folder, no admin password needed. Open DayLink, plug the goggles in, power them on, and tap Connect. The first time, DayLink asks to set up the goggles connection: choose Set it up, then Yes on the Windows prompt.
 
 ## Building
 
